@@ -78,7 +78,7 @@ jobs:
             "dist/UsageLens-${TAG}-macos-arm64.dmg"
 
       - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-arm64
           path: dist/*.dmg
@@ -132,7 +132,7 @@ jobs:
             -Force
 
       - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: win-x64
           path: dist/*.zip
