@@ -1,0 +1,24 @@
+name: 功能建议
+description: 提出新统计维度、交互优化或平台适配需求
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 需求描述
+      description: 希望解决什么问题或新增什么能力？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案（可选）
+      description: 如有交互设想或参考设计可补充说明
+  - type: checkboxes
+    id: boundary
+    attributes:
+      label: 纯离线只读边界确认
+      options:
+        - label: 该需求完全离线运行，不需要联网、装插件或修改客户端
+          required: true

@@ -1,0 +1,41 @@
+name: Bug 反馈
+description: 报告程序异常、统计偏差、内存问题或界面错位
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - macOS (Apple Silicon / arm64)
+        - Windows (x64)
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: UsageLens 版本
+      placeholder: 例如 v1.0.1 或 commit hash
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述实际现象与预期表现
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 切换到 ...
+        3. 出现 ...
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或日志（请先抹去个人会话标题等隐私信息）

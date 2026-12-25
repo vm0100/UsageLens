@@ -3,6 +3,8 @@
   <h1>UsageLens</h1>
   <p>纯离线、零侵入的 Antigravity 本地 AI 用量统计与调用明细桌面工具</p>
   <p>
+    <a href="https://github.com/vm0100/UsageLens/releases"><img src="https://img.shields.io/github/v/release/vm0100/UsageLens?color=1A73E8" alt="Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet" alt=".NET 10" />
     <img src="https://img.shields.io/badge/Avalonia-12.1.6-8B44AC" alt="Avalonia 12" />
     <img src="https://img.shields.io/badge/NativeAOT-macOS%20arm64%20%7C%20Windows%20x64-1A73E8" alt="NativeAOT" />
@@ -116,3 +118,13 @@ dotnet publish src/UsageLens.Desktop.MacOS/UsageLens.Desktop.MacOS.csproj -r osx
 ```powershell
 dotnet publish src/UsageLens.Desktop.Windows/UsageLens.Desktop.Windows.csproj -r win-x64 -c Release
 ```
+
+---
+
+## 社区文档与开源协议
+
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全与隐私策略：[SECURITY.md](SECURITY.md)
+- 第三方许可声明（含 AtomUI LGPL-3.0 合规说明）：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+- 开源协议：本项目源代码基于 [MIT License](LICENSE) 发布。
