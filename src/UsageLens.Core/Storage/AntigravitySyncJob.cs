@@ -15,7 +15,7 @@ public sealed class AntigravitySyncJob : IDisposable
     public const double MinSpeedDurationSeconds = 0.5;
     public const long MinMeanOutputTokens = 50;
 
-    private static readonly TimeSpan DefaultFallbackInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DefaultFallbackInterval = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan WatcherDebounceDelay = TimeSpan.FromSeconds(3);
 
     private readonly UsageLedgerStore _ledger;
