@@ -126,30 +126,35 @@ public sealed class TrendFitScatterChart : Control
         var samples = Samples;
         if (samples is null || samples.Count == 0)
         {
-            UpdateHover(-1);
+            UpdateHover(-1, null);
             return;
         }
 
         const double leftPad = 36;
         const double rightPad = 12;
         var plotW = Math.Max(1, Bounds.Width - leftPad - rightPad);
-        var x = Math.Clamp(e.GetPosition(this).X - leftPad, 0, plotW);
+        var pos = e.GetPosition(this);
+        var x = Math.Clamp(pos.X - leftPad, 0, plotW);
         var idx = samples.Count == 1
             ? 0
             : Math.Clamp((int)Math.Round(x / plotW * (samples.Count - 1)), 0, samples.Count - 1);
-        UpdateHover(idx);
+        UpdateHover(idx, pos);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        UpdateHover(-1);
+        UpdateHover(-1, null);
     }
 
-    private void UpdateHover(int next)
+    private void UpdateHover(int next, Point? pointer)
     {
         if (_hoveredIndex == next)
         {
+            if (next >= 0 && pointer is { } pt)
+            {
+                ChartTheme.UpdateTooltipPosition(this, pt);
+            }
             return;
         }
 
@@ -158,11 +163,11 @@ public sealed class TrendFitScatterChart : Control
         if (_hoveredIndex >= 0 && samples is not null && _hoveredIndex < samples.Count)
         {
             var s = samples[_hoveredIndex];
-            ToolTip.SetTip(this, $"#{s.StepIndex} · {s.ModelName}\n{FormatVal(s.Value)}");
+            ChartTheme.SetTooltip(this, $"#{s.StepIndex} · {s.ModelName}\n{FormatVal(s.Value)}", pointer);
         }
         else
         {
-            ToolTip.SetTip(this, null);
+            ChartTheme.SetTooltip(this, null);
         }
 
         InvalidateVisual();

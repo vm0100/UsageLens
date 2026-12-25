@@ -16,7 +16,7 @@ public sealed class UsageDataService : IDisposable
     private readonly UsageLedgerStore _ledger;
     private readonly AntigravitySyncJob _syncJob;
     private readonly ConcurrentDictionary<UsageTimeRange, UsageStatisticsSnapshot> _snapshotCache = new();
-    private readonly ConcurrentDictionary<DateOnly, UsageStatisticsSnapshot> _dateSnapshotCache = new();
+    private readonly ConcurrentDictionary<(DateOnly Start, DateOnly End), UsageStatisticsSnapshot> _dateSnapshotCache = new();
     private readonly ConcurrentDictionary<int, IReadOnlyList<MonthlyUsageBucket>> _monthlyCache = new();
     private readonly Lock _traceLock = new();
     private readonly LinkedList<(string Id, DateTimeOffset LastMod, ConversationTraceRecord Trace)> _traceLru = new();
@@ -41,6 +41,9 @@ public sealed class UsageDataService : IDisposable
 
     public Task<bool> TriggerSyncAsync(CancellationToken ct = default) => _syncJob.SyncOnceAsync(ct);
 
+    public Task<bool> TriggerSyncIfStaleAsync(TimeSpan? minInterval = null, CancellationToken ct = default) =>
+        _syncJob.SyncIfStaleAsync(minInterval ?? TimeSpan.FromMinutes(3), ct);
+
     public UsageStatisticsSnapshot GetStatistics(UsageTimeRange range)
     {
         EnsureCurrentDateFresh();
@@ -53,16 +56,25 @@ public sealed class UsageDataService : IDisposable
         });
     }
 
-    public UsageStatisticsSnapshot GetStatisticsForDate(DateOnly date)
+    public UsageStatisticsSnapshot GetStatisticsForDate(DateOnly date) =>
+        GetStatisticsForDateRange(date, date);
+
+    public UsageStatisticsSnapshot GetStatisticsForDateRange(DateOnly startDate, DateOnly endDate)
     {
-        EnsureCurrentDateFresh();
-        return _dateSnapshotCache.GetOrAdd(date, d =>
+        if (endDate < startDate)
         {
-            var dayStartLocal = new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Local);
-            var dayStart = new DateTimeOffset(dayStartLocal, TimeZoneInfo.Local.GetUtcOffset(dayStartLocal));
-            var dayEnd = dayStart.AddDays(1);
-            var convs = _ledger.QueryConversationsInWindow(dayStart.UtcTicks, dayEnd.UtcTicks);
-            return UsageAggregator.BuildSnapshotForDate(convs, d);
+            (startDate, endDate) = (endDate, startDate);
+        }
+
+        EnsureCurrentDateFresh();
+        return _dateSnapshotCache.GetOrAdd((startDate, endDate), key =>
+        {
+            var startLocal = new DateTime(key.Start.Year, key.Start.Month, key.Start.Day, 0, 0, 0, DateTimeKind.Local);
+            var endNextLocal = new DateTime(key.End.Year, key.End.Month, key.End.Day, 0, 0, 0, DateTimeKind.Local).AddDays(1);
+            var start = new DateTimeOffset(startLocal, TimeZoneInfo.Local.GetUtcOffset(startLocal));
+            var end = new DateTimeOffset(endNextLocal, TimeZoneInfo.Local.GetUtcOffset(endNextLocal));
+            var convs = _ledger.QueryConversationsInWindow(start.UtcTicks, end.UtcTicks);
+            return UsageAggregator.BuildSnapshotForDateRange(convs, key.Start, key.End);
         });
     }
 

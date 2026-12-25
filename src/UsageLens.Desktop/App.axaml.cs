@@ -69,7 +69,10 @@ public sealed partial class App : Application
         }
 
         _popoverViewModel?.ApplyData();
-        _popoverWindow.ToggleAtAnchor(anchor);
+        if (_popoverWindow.ToggleAtAnchor(anchor))
+        {
+            _ = _dataService?.TriggerSyncIfStaleAsync();
+        }
     }
 
     private void ShowMainWindow()
@@ -84,6 +87,7 @@ public sealed partial class App : Application
             var win = scope.ServiceProvider.GetRequiredService<MainWindow>();
             win.DataContext = mainVm;
             _platformShell?.ConfigureMainWindow(win);
+            win.Activated += OnMainWindowActivated;
             win.Closed += OnMainWindowClosed;
             _mainWindowScope = scope;
             _mainWindow = win;
@@ -100,12 +104,17 @@ public sealed partial class App : Application
         }
 
         _mainWindow.Activate();
+        _ = _dataService?.TriggerSyncIfStaleAsync();
     }
+
+    private void OnMainWindowActivated(object? sender, EventArgs e) =>
+        _ = _dataService?.TriggerSyncIfStaleAsync();
 
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
         if (sender is MainWindow win)
         {
+            win.Activated -= OnMainWindowActivated;
             win.Closed -= OnMainWindowClosed;
             win.Content = null;
             win.DataContext = null;
@@ -146,6 +155,7 @@ public sealed partial class App : Application
 
         if (_mainWindow is { } win)
         {
+            win.Activated -= OnMainWindowActivated;
             win.Closed -= OnMainWindowClosed;
             win.Content = null;
             win.DataContext = null;

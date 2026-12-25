@@ -150,29 +150,34 @@ public sealed class StepMetricLineChart : Control
         var points = _displayPoints;
         if (points.Length == 0)
         {
-            UpdateHover(-1);
+            UpdateHover(-1, null);
             return;
         }
 
         const double padX = 12;
         var plotW = Math.Max(1, Bounds.Width - padX * 2);
-        var x = Math.Clamp(e.GetPosition(this).X - padX, 0, plotW);
+        var pos = e.GetPosition(this);
+        var x = Math.Clamp(pos.X - padX, 0, plotW);
         var idx = points.Length == 1
             ? 0
             : Math.Clamp((int)Math.Round(x / plotW * (points.Length - 1)), 0, points.Length - 1);
-        UpdateHover(idx);
+        UpdateHover(idx, pos);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        UpdateHover(-1);
+        UpdateHover(-1, null);
     }
 
-    private void UpdateHover(int next)
+    private void UpdateHover(int next, Point? pointer)
     {
         if (_hoveredIndex == next)
         {
+            if (next >= 0 && pointer is { } pt)
+            {
+                ChartTheme.UpdateTooltipPosition(this, pt);
+            }
             return;
         }
 
@@ -181,11 +186,11 @@ public sealed class StepMetricLineChart : Control
         if (_hoveredIndex >= 0 && _hoveredIndex < points.Length)
         {
             var p = points[_hoveredIndex];
-            ToolTip.SetTip(this, $"#{p.StepIndex} · {p.Label}\n{p.PrimaryDetail}\n{p.SecondaryDetail}");
+            ChartTheme.SetTooltip(this, $"#{p.StepIndex} · {p.Label}\n{p.PrimaryDetail}\n{p.SecondaryDetail}", pointer);
         }
         else
         {
-            ToolTip.SetTip(this, null);
+            ChartTheme.SetTooltip(this, null);
         }
 
         InvalidateVisual();

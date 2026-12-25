@@ -1,12 +1,9 @@
 using AtomUI;
-using AtomUI.Controls;
 using AtomUI.DesignLanguages.AntDesign;
 using AtomUI.Desktop.Controls;
 using AtomUI.Desktop.Controls.Themes.AntDesign;
 using AtomUI.Localization;
 using AtomUI.Theme;
-using AtomUI.Theme.Configuration;
-using AtomUI.Theme.DesignTokens;
 using AtomUI.Theme.Languages;
 using Avalonia;
 using Avalonia.Media;
@@ -30,13 +27,7 @@ public static class AppStartup
                 atom.UseLanguages(LanguageTags.ZhCN, [LanguageTags.ZhCN]);
                 atom.UseDesktopControls();
                 atom.UseAntDesign(static language => language.AddDesktopControls());
-                atom.WithInitialTheme(
-                    AntDesignThemes.DaybreakBlue,
-                    new ThemeConfigBuilder()
-                        .WithAppearance(ThemeAppearance.Light)
-                        .WithDensity(DesignDensity.Default)
-                        .WithToken(nameof(DesignToken.BorderRadiusLG), "8")
-                        .Build());
+                atom.WithInitialTheme(AntDesignThemes.DaybreakBlue, UsageLensThemes.DefaultTheme);
             })
             .UseReactiveUIWithMicrosoftDependencyResolver(
                 services => services
@@ -52,10 +43,10 @@ public static class AppStartup
         {
             return new FontManagerOptions
             {
-                DefaultFamilyName = "Microsoft YaHei UI",
+                DefaultFamilyName = UsageLensThemes.UiFontFamilyName,
                 FontFallbacks =
                 [
-                    new FontFallback { FontFamily = new FontFamily("Microsoft YaHei UI") },
+                    new FontFallback { FontFamily = new FontFamily(UsageLensThemes.UiFontFamilyName) },
                     new FontFallback { FontFamily = new FontFamily("Segoe UI") }
                 ]
             };
@@ -63,11 +54,10 @@ public static class AppStartup
 
         return new FontManagerOptions
         {
-            DefaultFamilyName = "PingFang SC",
+            DefaultFamilyName = UsageLensThemes.UiFontFamilyName,
             FontFallbacks =
             [
-                new FontFallback { FontFamily = new FontFamily("PingFang SC") },
-                new FontFallback { FontFamily = new FontFamily("SF Pro Text") }
+                new FontFallback { FontFamily = new FontFamily(UsageLensThemes.UiFontFamilyName) }
             ]
         };
     }

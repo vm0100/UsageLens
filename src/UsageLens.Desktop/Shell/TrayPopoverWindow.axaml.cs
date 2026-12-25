@@ -40,21 +40,22 @@ public sealed partial class TrayPopoverWindow : Window
         Activate();
     }
 
-    public void ToggleAtAnchor(StatusIconAnchor? anchor)
+    public bool ToggleAtAnchor(StatusIconAnchor? anchor)
     {
         if (IsVisible)
         {
             Hide();
-            return;
+            return false;
         }
 
         // 防止悬浮窗打开时再次点击托盘图标先触发 Deactivated 隐藏又被立即重新打开
         if ((DateTimeOffset.UtcNow - _lastDeactivatedHideUtc) < TimeSpan.FromMilliseconds(240))
         {
-            return;
+            return false;
         }
 
         ShowAtAnchor(anchor);
+        return true;
     }
 
     private void PositionNearAnchor(StatusIconAnchor? anchor)

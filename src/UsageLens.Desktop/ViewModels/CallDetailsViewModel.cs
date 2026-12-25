@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using Avalonia.Media;
 using Avalonia.Threading;
 using ReactiveUI;
 using ReactiveUI.SourceGenerators;
@@ -14,25 +13,6 @@ namespace UsageLens.Desktop.ViewModels;
 
 public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableViewModel, IDisposable
 {
-    private static readonly IBrush LlmThinkBg = new SolidColorBrush(Color.FromArgb(24, 124, 92, 230));
-    private static readonly IBrush LlmThinkFg = new SolidColorBrush(Color.Parse("#6D48E5"));
-    private static readonly IBrush LlmReplyBg = new SolidColorBrush(Color.FromArgb(24, 37, 99, 235));
-    private static readonly IBrush LlmReplyFg = new SolidColorBrush(Color.Parse("#2563EB"));
-    private static readonly IBrush CmdBg = new SolidColorBrush(Color.FromArgb(26, 236, 107, 21));
-    private static readonly IBrush CmdFg = new SolidColorBrush(Color.Parse("#C2550A"));
-    private static readonly IBrush FileBg = new SolidColorBrush(Color.FromArgb(24, 19, 154, 176));
-    private static readonly IBrush FileFg = new SolidColorBrush(Color.Parse("#0E7C90"));
-    private static readonly IBrush McpBg = new SolidColorBrush(Color.FromArgb(24, 35, 160, 90));
-    private static readonly IBrush McpFg = new SolidColorBrush(Color.Parse("#15803D"));
-    private static readonly IBrush SearchBg = new SolidColorBrush(Color.FromArgb(24, 14, 116, 144));
-    private static readonly IBrush SearchFg = new SolidColorBrush(Color.Parse("#0E7490"));
-    private static readonly IBrush SubagentBg = new SolidColorBrush(Color.FromArgb(24, 178, 79, 216));
-    private static readonly IBrush SubagentFg = new SolidColorBrush(Color.Parse("#9333EA"));
-    private static readonly IBrush CompactBg = new SolidColorBrush(Color.FromArgb(26, 237, 176, 12));
-    private static readonly IBrush CompactFg = new SolidColorBrush(Color.Parse("#A16207"));
-    private static readonly IBrush OtherBg = new SolidColorBrush(Color.FromArgb(20, 71, 85, 105));
-    private static readonly IBrush OtherFg = new SolidColorBrush(Color.Parse("#475569"));
-
     private readonly UsageDataService _dataService;
     private readonly IDisposable _querySubscription;
     private readonly IDisposable _selectionSubscription;
@@ -365,17 +345,17 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
 
     private static AgentEventItemVm MapEventVm(AgentExecutionEvent ev)
     {
-        var (bg, fg) = ev.Kind switch
+        var tagColor = ev.Kind switch
         {
-            AgentEventKind.LlmThinking => (LlmThinkBg, LlmThinkFg),
-            AgentEventKind.LlmResponse => (LlmReplyBg, LlmReplyFg),
-            AgentEventKind.Command => (CmdBg, CmdFg),
-            AgentEventKind.FileOp => (FileBg, FileFg),
-            AgentEventKind.McpTool => (McpBg, McpFg),
-            AgentEventKind.SearchOrWeb => (SearchBg, SearchFg),
-            AgentEventKind.Subagent => (SubagentBg, SubagentFg),
-            AgentEventKind.Compaction => (CompactBg, CompactFg),
-            _ => (OtherBg, OtherFg)
+            AgentEventKind.LlmThinking => "purple",
+            AgentEventKind.LlmResponse => "blue",
+            AgentEventKind.Command => "orange",
+            AgentEventKind.FileOp => "cyan",
+            AgentEventKind.McpTool => "green",
+            AgentEventKind.SearchOrWeb => "geekblue",
+            AgentEventKind.Subagent => "magenta",
+            AgentEventKind.Compaction => "gold",
+            _ => "default"
         };
 
         var ctxText = ev.HasModelUsage && ev.EstimatedContextTokens > 0
@@ -408,8 +388,7 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
             $"#{ev.StepIndex}",
             ev.CreatedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
             ev.KindLabel,
-            bg,
-            fg,
+            tagColor,
             ev.Title.Replace('\r', ' ').Replace('\n', ' ').Trim(),
             ev.DetailText,
             !string.IsNullOrWhiteSpace(ev.DetailText),

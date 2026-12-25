@@ -7,29 +7,26 @@ using UsageLens.Core.Models;
 namespace UsageLens.Core.Storage;
 
 /// <summary>
-/// 写侧后台增量同步作业：定时只读扫描 Antigravity 本地 SQLite，解码新增/变更会话并写入 UsageLedgerStore。
-/// 内存中仅保存轻量文件签名游标（不滞留全量历史步骤），写完即释放并触发 LedgerUpdated 通知。
+/// 写侧后台增量同步作业：通过轻量文件元数据签名（db + db-wal）发现新增/变更会话，
+/// 仅解码变化会话并只向 UsageLedgerStore 增量写入新增步骤；无实质变化时零 SQLite 读写。
 /// </summary>
 public sealed class AntigravitySyncJob : IDisposable
 {
     public const double MinSpeedDurationSeconds = 0.5;
     public const long MinMeanOutputTokens = 50;
 
-    private static readonly TimeSpan DefaultFallbackInterval = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan WatcherDebounceDelay = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan DefaultSyncInterval = TimeSpan.FromMinutes(5);
 
     private readonly UsageLedgerStore _ledger;
     private readonly string? _geminiBaseDirectory;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _sourceDbPathById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (SourceFileSignature Signature, Dictionary<string, SummaryEntry> Entries)> _summaryDbCache = new(StringComparer.Ordinal);
-    private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly Lock _debounceLock = new();
 
     private Dictionary<string, LedgerSyncCursor>? _cursors;
     private CancellationTokenSource? _loopCts;
-    private CancellationTokenSource? _debounceCts;
     private Task? _loopTask;
+    private long _lastSyncCompletedTickMs;
     private bool _disposed;
 
     static AntigravitySyncJob()
@@ -57,83 +54,21 @@ public sealed class AntigravitySyncJob : IDisposable
             return;
         }
 
-        var period = interval ?? DefaultFallbackInterval;
+        var period = interval ?? DefaultSyncInterval;
         var cts = new CancellationTokenSource();
         _loopCts = cts;
-        SetupFileWatchers();
         _loopTask = Task.Run(() => RunLoopAsync(period, cts.Token), cts.Token);
     }
 
-    private void SetupFileWatchers()
+    public Task<bool> SyncIfStaleAsync(TimeSpan minInterval, CancellationToken ct = default)
     {
-        foreach (var root in AntigravityDataRoots.Discover(_geminiBaseDirectory))
+        var lastTick = Volatile.Read(ref _lastSyncCompletedTickMs);
+        if (lastTick > 0 && Environment.TickCount64 - lastTick < (long)minInterval.TotalMilliseconds)
         {
-            TryWatchDirectory(root.ConversationsDirectory);
-            var summaryDir = Path.GetDirectoryName(root.SummaryDatabasePath);
-            if (!string.IsNullOrEmpty(summaryDir) && !string.Equals(summaryDir, root.ConversationsDirectory, StringComparison.Ordinal))
-            {
-                TryWatchDirectory(summaryDir);
-            }
-        }
-    }
-
-    private void TryWatchDirectory(string directory)
-    {
-        if (!Directory.Exists(directory))
-        {
-            return;
+            return Task.FromResult(false);
         }
 
-        var watcher = new FileSystemWatcher(directory)
-        {
-            IncludeSubdirectories = false,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            EnableRaisingEvents = true
-        };
-        watcher.Changed += OnSourceFileChanged;
-        watcher.Created += OnSourceFileChanged;
-        watcher.Renamed += OnSourceFileChanged;
-        _watchers.Add(watcher);
-    }
-
-    private void OnSourceFileChanged(object sender, FileSystemEventArgs e)
-    {
-        if (_disposed || string.IsNullOrEmpty(e.Name))
-        {
-            return;
-        }
-
-        if (!e.Name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
-            && !e.Name.EndsWith(".db-wal", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        CancellationTokenSource nextCts;
-        lock (_debounceLock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _debounceCts?.Cancel();
-            _debounceCts?.Dispose();
-            nextCts = new CancellationTokenSource();
-            _debounceCts = nextCts;
-        }
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(WatcherDebounceDelay, nextCts.Token);
-                await SyncOnceAsync(nextCts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        });
+        return SyncOnceAsync(ct);
     }
 
     public async Task<bool> SyncOnceAsync(CancellationToken ct = default)
@@ -147,6 +82,7 @@ public sealed class AntigravitySyncJob : IDisposable
         try
         {
             var changed = await Task.Run(() => SyncOnceCore(ct), ct);
+            Volatile.Write(ref _lastSyncCompletedTickMs, Environment.TickCount64);
             if (changed)
             {
                 LedgerUpdated?.Invoke();
@@ -170,6 +106,7 @@ public sealed class AntigravitySyncJob : IDisposable
         try
         {
             var changed = SyncOnceCore(ct);
+            Volatile.Write(ref _lastSyncCompletedTickMs, Environment.TickCount64);
             if (changed)
             {
                 LedgerUpdated?.Invoke();
@@ -280,11 +217,39 @@ public sealed class AntigravitySyncJob : IDisposable
                 continue;
             }
 
-            toUpsert.Add(new LedgerConversationEntry(sig, decoded));
+            long decodedTotalTokens = 0;
+            for (var i = 0; i < decoded.Steps.Count; i++)
+            {
+                decodedTotalTokens += decoded.Steps[i].TotalTokens;
+            }
+
+            var hasBreakdown = decoded.LatestContextBreakdown is not null || (cursor?.HasBreakdown ?? false);
+            var safeCompletedStepIndex = ComputeSafeCompletedStepIndex(decoded.Steps);
+
+            // WAL 仅写入非模型步（工具日志/状态变更）且账本数据无实质变化时，仅更新内存签名，零写盘
+            if (cursor is not null
+                && decoded.Steps.Count == cursor.SyncedStepCount
+                && decodedTotalTokens == cursor.SyncedTotalTokens
+                && safeCompletedStepIndex == cursor.SafeCompletedStepIndex
+                && string.Equals(decoded.Title, cursor.Title, StringComparison.Ordinal)
+                && (decoded.LatestContextBreakdown is null || cursor.HasBreakdown))
+            {
+                _cursors[conversationId] = cursor with { Signature = sig };
+                continue;
+            }
+
+            var skipStepsUpTo = cursor is not null && decoded.Steps.Count >= cursor.SyncedStepCount
+                ? cursor.SafeCompletedStepIndex
+                : -1;
+
+            toUpsert.Add(new LedgerConversationEntry(sig, decoded, skipStepsUpTo));
             _cursors[conversationId] = new LedgerSyncCursor(
                 sig,
                 decoded.Title,
-                decoded.LatestContextBreakdown is not null || (cursor?.HasBreakdown ?? false));
+                hasBreakdown,
+                decoded.Steps.Count,
+                decodedTotalTokens,
+                safeCompletedStepIndex);
         }
 
         if (toUpsert.Count > 0)
@@ -765,6 +730,26 @@ public sealed class AntigravitySyncJob : IDisposable
         return string.Empty;
     }
 
+    private static int ComputeSafeCompletedStepIndex(IReadOnlyList<ModelCallStep> steps)
+    {
+        var maxSafe = -1;
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var st = steps[i];
+            if (!st.IsComplete || string.Equals(st.ModelKey, "unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                return st.StepIndex - 1;
+            }
+
+            if (st.StepIndex > maxSafe)
+            {
+                maxSafe = st.StepIndex;
+            }
+        }
+
+        return maxSafe;
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -773,20 +758,6 @@ public sealed class AntigravitySyncJob : IDisposable
         }
 
         _disposed = true;
-        foreach (var w in _watchers)
-        {
-            w.EnableRaisingEvents = false;
-            w.Dispose();
-        }
-        _watchers.Clear();
-
-        lock (_debounceLock)
-        {
-            _debounceCts?.Cancel();
-            _debounceCts?.Dispose();
-            _debounceCts = null;
-        }
-
         if (_loopCts is not null)
         {
             _loopCts.Cancel();

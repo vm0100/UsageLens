@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:atom="https://atomui.net"
         xmlns:antd="https://atomui.net/icons/antdesign"
+        xmlns:bootstrap="using:UsageLens.Desktop.Bootstrap"
         xmlns:shell="using:UsageLens.Desktop.Shell"
         x:DataType="shell:TrayPopoverViewModel"
         Width="396"
@@ -13,136 +14,134 @@
         Topmost="True"
         TransparencyLevelHint="Transparent"
         Background="Transparent">
-    <Border Margin="10"
-            CornerRadius="16"
-            Background="{StaticResource GlassPopoverTint}"
-            BorderBrush="{StaticResource GlassBorderBrush}"
-            BorderThickness="1"
-            Padding="11,9,11,11"
-            BoxShadow="0 8 24 0 #26000000">
-        <StackPanel Spacing="9">
-            <!-- 顶栏：紧凑分段切换 + 展开图标按钮 -->
-            <DockPanel LastChildFill="False">
-                <ListBox DockPanel.Dock="Left"
-                         Classes="m3-seg-sm"
-                         SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
-                         VerticalAlignment="Center">
-                    <ListBoxItem Content="今日" />
-                    <ListBoxItem Content="本周" />
-                    <ListBoxItem Content="本月" />
-                </ListBox>
+    <atom:ThemeConfigProvider Config="{x:Static bootstrap:UsageLensThemes.PopoverTheme}">
+        <Border Margin="10"
+                CornerRadius="{atom:SharedTokenResource BorderRadiusLG}"
+                Background="{atom:SharedTokenResource ColorBgElevated}"
+                BorderBrush="{atom:SharedTokenResource ColorBorder}"
+                BorderThickness="1"
+                Padding="11,9,11,11"
+                BoxShadow="0 8 24 0 #26000000">
+            <StackPanel Spacing="9">
+                <!-- 顶栏：AtomUI 原生 Segmented + IconButton -->
+                <DockPanel LastChildFill="False">
+                    <atom:Segmented DockPanel.Dock="Left"
+                                    SizeType="Small"
+                                    SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
+                                    VerticalAlignment="Center">
+                        <atom:SegmentedItem Content="今日" />
+                        <atom:SegmentedItem Content="本周" />
+                        <atom:SegmentedItem Content="本月" />
+                    </atom:Segmented>
 
-                <atom:IconButton DockPanel.Dock="Right"
-                                 Width="24"
-                                 Height="24"
-                                 Padding="3"
-                                 IconWidth="14"
-                                 IconHeight="14"
-                                 VerticalAlignment="Center"
-                                 atom:ToolTip.Tip="展开完整面板"
-                                 Command="{Binding OpenMainWindowCommand}">
-                    <atom:IconButton.Icon>
-                        <antd:ExpandAltOutlined />
-                    </atom:IconButton.Icon>
-                </atom:IconButton>
-            </DockPanel>
+                    <atom:IconButton DockPanel.Dock="Right"
+                                     Width="24"
+                                     Height="24"
+                                     Padding="3"
+                                     IconWidth="14"
+                                     IconHeight="14"
+                                     VerticalAlignment="Center"
+                                     atom:ToolTip.Tip="展开完整面板"
+                                     atom:ToolTip.IsArrowVisible="False"
+                                     Command="{Binding OpenMainWindowCommand}">
+                        <atom:IconButton.Icon>
+                            <antd:ExpandAltOutlined />
+                        </atom:IconButton.Icon>
+                    </atom:IconButton>
+                </DockPanel>
 
-            <!-- 严格对齐的 2×2 四格 + 顶部合并整行（总 Token） -->
-            <Border Background="{StaticResource GlassSurfaceElevated}"
-                    BorderBrush="{StaticResource GlassBorderSubtle}"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    ClipToBounds="True">
-                <Grid ColumnDefinitions="*,1,*" RowDefinitions="Auto,1,Auto,1,Auto">
-                    <!-- 合并整行：总 Token + 细项 -->
-                    <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="12,10,12,10" Spacing="3">
-                        <DockPanel>
-                            <TextBlock Text="总 Token"
+                <!-- 严格对齐的 2×2 四格 + 顶部合并整行（总 Token） -->
+                <Border Background="{atom:SharedTokenResource ColorBgContainer}"
+                        BorderBrush="{atom:SharedTokenResource ColorBorderSecondary}"
+                        BorderThickness="1"
+                        CornerRadius="{atom:SharedTokenResource BorderRadius}"
+                        ClipToBounds="True">
+                    <Grid ColumnDefinitions="*,1,*" RowDefinitions="Auto,1,Auto,1,Auto">
+                        <!-- 合并整行：总 Token + 细项 -->
+                        <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="12,10,12,10" Spacing="3">
+                            <DockPanel>
+                                <TextBlock Text="总 Token"
+                                           FontSize="11"
+                                           Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding TokenBreakdownText}"
+                                           FontSize="10.5"
+                                           Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Right" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding TotalTokensText}"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}" />
+                        </StackPanel>
+
+                        <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Background="{atom:SharedTokenResource ColorBorderSecondary}" />
+
+                        <!-- 连续贯穿垂直中线（确保 4 格严格对齐） -->
+                        <Border Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" Background="{atom:SharedTokenResource ColorBorderSecondary}" />
+
+                        <!-- 第 1 格：请求次数 -->
+                        <StackPanel Grid.Row="2" Grid.Column="0" Margin="12,9,10,9" Spacing="2">
+                            <TextBlock Text="请求次数"
                                        FontSize="11"
-                                       Foreground="{StaticResource GoogleInkSecondary}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock DockPanel.Dock="Right"
-                                       Text="{Binding TokenBreakdownText}"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                            <TextBlock Text="{Binding CallCountText}"
+                                       FontSize="15.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}" />
+                            <TextBlock Text="{Binding CallSubText}"
                                        FontSize="10.5"
-                                       Foreground="{StaticResource GoogleInkSecondary}"
-                                       VerticalAlignment="Center"
-                                       HorizontalAlignment="Right" />
-                        </DockPanel>
-                        <TextBlock Text="{Binding TotalTokensText}"
-                                   FontFamily="{StaticResource FontFamilyMono}"
-                                   FontSize="16"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleInkPrimary}" />
-                    </StackPanel>
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
 
-                    <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Background="{StaticResource HairlineDivider}" />
+                        <!-- 第 2 格：缓存命中率 -->
+                        <StackPanel Grid.Row="2" Grid.Column="2" Margin="12,9,10,9" Spacing="2">
+                            <TextBlock Text="缓存命中率"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                            <TextBlock Text="{Binding CacheHitText}"
+                                       FontSize="15.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorSuccess}" />
+                            <TextBlock Text="占提示词"
+                                       FontSize="10.5"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
 
-                    <!-- 连续贯穿垂直中线（确保 4 格严格对齐） -->
-                    <Border Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" Background="{StaticResource HairlineDivider}" />
+                        <Border Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Background="{atom:SharedTokenResource ColorBorderSecondary}" />
 
-                    <!-- 第 1 格：请求次数 -->
-                    <StackPanel Grid.Row="2" Grid.Column="0" Margin="12,9,10,9" Spacing="2">
-                        <TextBlock Text="请求次数"
-                                   FontSize="11"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                        <TextBlock Text="{Binding CallCountText}"
-                                   FontFamily="{StaticResource FontFamilyMono}"
-                                   FontSize="15.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleInkPrimary}" />
-                        <TextBlock Text="{Binding CallSubText}"
-                                   FontSize="10.5"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                    </StackPanel>
+                        <!-- 第 3 格：平均输出速度 -->
+                        <StackPanel Grid.Row="4" Grid.Column="0" Margin="12,9,10,10" Spacing="2">
+                            <TextBlock Text="平均输出速度"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                            <TextBlock Text="{Binding AvgSpeedText}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorPrimary}" />
+                            <TextBlock Text="{Binding SpeedSubText}"
+                                       FontSize="10.5"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
 
-                    <!-- 第 2 格：缓存命中率 -->
-                    <StackPanel Grid.Row="2" Grid.Column="2" Margin="12,9,10,9" Spacing="2">
-                        <TextBlock Text="缓存命中率"
-                                   FontSize="11"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                        <TextBlock Text="{Binding CacheHitText}"
-                                   FontFamily="{StaticResource FontFamilyMono}"
-                                   FontSize="15.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleGreen}" />
-                        <TextBlock Text="占提示词"
-                                   FontSize="10.5"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                    </StackPanel>
-
-                    <Border Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Background="{StaticResource HairlineDivider}" />
-
-                    <!-- 第 3 格：平均输出速度 -->
-                    <StackPanel Grid.Row="4" Grid.Column="0" Margin="12,9,10,10" Spacing="2">
-                        <TextBlock Text="平均输出速度"
-                                   FontSize="11"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                        <TextBlock Text="{Binding AvgSpeedText}"
-                                   FontFamily="{StaticResource FontFamilyMono}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleBlue}" />
-                        <TextBlock Text="{Binding SpeedSubText}"
-                                   FontSize="10.5"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                    </StackPanel>
-
-                    <!-- 第 4 格：首字延迟 -->
-                    <StackPanel Grid.Row="4" Grid.Column="2" Margin="12,9,10,10" Spacing="2">
-                        <TextBlock Text="首字延迟"
-                                   FontSize="11"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                        <TextBlock Text="{Binding AvgTtftText}"
-                                   FontFamily="{StaticResource FontFamilyMono}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleInkPrimary}" />
-                        <TextBlock Text="{Binding TtftSubText}"
-                                   FontSize="10.5"
-                                   Foreground="{StaticResource GoogleInkSecondary}" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </StackPanel>
-    </Border>
+                        <!-- 第 4 格：首字延迟 -->
+                        <StackPanel Grid.Row="4" Grid.Column="2" Margin="12,9,10,10" Spacing="2">
+                            <TextBlock Text="首字延迟"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                            <TextBlock Text="{Binding AvgTtftText}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}" />
+                            <TextBlock Text="{Binding TtftSubText}"
+                                       FontSize="10.5"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+    </atom:ThemeConfigProvider>
 </Window>

@@ -3,6 +3,7 @@
                           xmlns="https://github.com/avaloniaui"
                           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                           xmlns:atom="https://atomui.net"
+                          xmlns:antd="https://atomui.net/icons/antdesign"
                           xmlns:rxui="http://reactiveui.net"
                           xmlns:vm="using:UsageLens.Desktop.ViewModels"
                           xmlns:controls="using:UsageLens.Desktop.Controls"
@@ -15,414 +16,435 @@
             <RowDefinition Height="1.05*" MinHeight="196" />
             <RowDefinition Height="1.95*" MinHeight="310" />
         </Grid.RowDefinitions>
-            <!-- Row 1：宽屏 6 指标核心概览 + 4 段式 Token 比例条 -->
-            <Border Grid.Row="0" Classes="aum-card" Padding="15,11">
-                <StackPanel Spacing="10">
-                    <DockPanel LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="{Binding DateSpanText}"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleInkPrimary}"
-                                   VerticalAlignment="Center" />
-                        <StackPanel DockPanel.Dock="Right"
-                                    Orientation="Horizontal"
-                                    Spacing="8"
-                                    VerticalAlignment="Center">
-                            <ListBox Classes="m3-seg-sm"
-                                     SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
+
+        <!-- Row 1：宽屏 6 指标核心概览 + 4 段式 Token 比例条 -->
+        <atom:Card Grid.Row="0" SizeType="Small">
+            <StackPanel Spacing="10">
+                <DockPanel LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding DateSpanText}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{atom:SharedTokenResource ColorText}"
+                               VerticalAlignment="Center" />
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                        <atom:Segmented SizeType="Small"
+                                        SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
+                                        VerticalAlignment="Center">
+                            <atom:SegmentedItem Content="今日" />
+                            <atom:SegmentedItem Content="本周" />
+                            <atom:SegmentedItem Content="本月" />
+                        </atom:Segmented>
+                        <atom:Button x:Name="DateTriggerButton"
+                                     SizeType="Small"
+                                     Variant="Filled"
+                                     Height="25"
+                                     IconWidth="12"
+                                     IconHeight="12"
                                      VerticalAlignment="Center">
-                                <ListBoxItem Content="今日" />
-                                <ListBoxItem Content="本周" />
-                                <ListBoxItem Content="本月" />
-                            </ListBox>
-                            <controls:CompactDatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay}"
-                                                        VerticalAlignment="Center" />
-                        </StackPanel>
-                    </DockPanel>
-
-                    <Grid ColumnDefinitions="1.1*,1.15*,1.15*,1*,1*,1*" ColumnSpacing="14">
-                        <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock Text="总 Token" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="{Binding TotalTokensText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding CallsInlineText}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1" Spacing="3">
-                            <TextBlock Text="平均速度" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="{Binding AvgSpeedText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource AumOutputBrush}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding AvgTtftInlineText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="2" Spacing="3">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="缓存命中率" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="{Binding CacheHitText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource AumCachedBrush}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding CacheHitInlineText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="3" Spacing="3">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumInputBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="新输入" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <TextBlock Text="{Binding InputTokensText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding InputShareText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="4" Spacing="3">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="缓存读取" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <TextBlock Text="{Binding CacheReadTokensText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding CacheReadShareText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="5" Spacing="3">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumOutputBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="输出用量" FontSize="11.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <TextBlock Text="{Binding OutputTokensText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="{Binding OutputShareText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="0,0,0,2" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Grid>
-
-                    <controls:FourSegmentBar Height="4.5"
-                                             InputTokens="{Binding OverviewInputTokens}"
-                                             CacheReadTokens="{Binding OverviewCacheTokens}"
-                                             ThinkingTokens="{Binding OverviewThinkingTokens}"
-                                             ResponseTokens="{Binding OverviewResponseTokens}"
-                                             ScaleRatio="1.0" />
-                </StackPanel>
-            </Border>
-
-            <!-- Row 2：宽屏双栏（与 Row 3 统一 1.25* : 1* 中轴对齐） -->
-            <Grid Grid.Row="1" ColumnDefinitions="1.25*,1*" ColumnSpacing="14">
-                <Border Grid.Column="0" Classes="aum-card" Padding="15,12">
-                    <DockPanel LastChildFill="True">
-                        <TextBlock DockPanel.Dock="Top"
-                                   Text="用量趋势"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource GoogleInkPrimary}"
-                                   Margin="0,0,0,6" />
-                        <controls:UsageTrendChart Buckets="{Binding TrendBuckets}" />
-                    </DockPanel>
-                </Border>
-
-                <Border Grid.Column="1" Classes="aum-card" Padding="15,12">
-                    <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,6">
-                            <DockPanel LastChildFill="False">
-                                <TextBlock DockPanel.Dock="Left"
-                                           Text="上下文窗口"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
+                            <atom:Button.Icon>
+                                <antd:CalendarOutlined />
+                            </atom:Button.Icon>
+                            <atom:Button.Content>
+                                <TextBlock Text="{Binding SelectedDateLabel}"
+                                           FontSize="11.5"
                                            VerticalAlignment="Center" />
-                                <TextBlock DockPanel.Dock="Right"
-                                           Text="{Binding ContextHeaderRatioText}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="12"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Right" />
-                            </DockPanel>
+                            </atom:Button.Content>
+                            <atom:Button.Flyout>
+                                <atom:Flyout IsArrowVisible="False"
+                                             RequestedPlacement="BottomEdgeAlignedRight"
+                                             MarginToAnchor="4"
+                                             IsLightDismissEnabled="True">
+                                    <atom:RangeDateViewer FirstDayOfWeek="Sunday"
+                                                          Presentation="Compact"
+                                                          DisplayDate="{Binding RangeDisplayDate}"
+                                                          Value="{Binding SelectedDateRange, Mode=TwoWay}"
+                                                          Selected="OnRangeDateViewerSelected" />
+                                </atom:Flyout>
+                            </atom:Button.Flyout>
+                        </atom:Button>
+                    </StackPanel>
+                </DockPanel>
 
-                            <controls:ContextSegmentBar Height="7"
-                                                        Breakdown="{Binding AverageContextBreakdown}" />
+                <Grid ColumnDefinitions="1.1*,1.15*,1.15*,1*,1*,1*" ColumnSpacing="14">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Text="总 Token" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding TotalTokensText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding CallsInlineText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
                         </StackPanel>
+                    </StackPanel>
 
-                        <ItemsControl ItemsSource="{Binding ContextChannels}"
-                                      IsVisible="{Binding HasContextChannels}"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,-16,0">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="2" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ContextChannelItemVm">
-                                    <DockPanel Margin="0,3,16,3">
-                                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                            <Border Width="8" Height="8" CornerRadius="2" Background="{Binding DotBrush}" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding Label}"
-                                                       FontSize="12"
-                                                       Foreground="{StaticResource GoogleInkSecondary}"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <TextBlock DockPanel.Dock="Right"
-                                                   Text="{Binding TokensText}"
-                                                   FontFamily="{StaticResource FontFamilyMono}"
-                                                   FontSize="12"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{StaticResource GoogleInkPrimary}"
-                                                   HorizontalAlignment="Right"
-                                                   VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </DockPanel>
-                </Border>
-            </Grid>
+                    <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Text="平均速度" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding AvgSpeedText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource AumOutputBrush}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding AvgTtftInlineText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
+                        </StackPanel>
+                    </StackPanel>
 
-            <!-- Row 3：宽屏双栏（与 Row 2 统一 1.25* : 1* 中轴对齐） -->
-            <Grid Grid.Row="2" ColumnDefinitions="1.25*,1*" ColumnSpacing="14">
-                <Border Grid.Column="0" Classes="aum-card" Padding="15,12" VerticalAlignment="Stretch">
-                    <DockPanel LastChildFill="True">
-                        <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,10">
-                            <ListBox DockPanel.Dock="Left"
-                                     Classes="m3-seg-sm"
-                                     SelectedIndex="{Binding SelectedRankingTabIndex, Mode=TwoWay}"
-                                     VerticalAlignment="Center">
-                                <ListBoxItem Content="{Binding ModelTabTitle}" />
-                                <ListBoxItem Content="{Binding WorkspaceTabTitle}" />
-                                <ListBoxItem Content="{Binding ConversationTabTitle}" />
-                            </ListBox>
-                            <ListBox DockPanel.Dock="Right"
-                                     Classes="m3-seg-sm"
-                                     SelectedIndex="{Binding SelectedRankingSortIndex, Mode=TwoWay}"
-                                     VerticalAlignment="Center">
-                                <ListBoxItem Content="Token" />
-                                <ListBoxItem Content="均速" />
-                                <ListBoxItem Content="调用" />
-                            </ListBox>
-                        </DockPanel>
+                    <StackPanel Grid.Column="2" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="缓存命中率" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding CacheHitText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource AumCachedBrush}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding CacheHitInlineText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
+                        </StackPanel>
+                    </StackPanel>
 
-                        <ListBox Classes="aum-turn-list"
-                                 ItemsSource="{Binding ActiveRankingRows}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:RankedBarRowVm">
-                                    <Button Classes="aum-row-btn"
-                                            Padding="6,6"
-                                            IsHitTestVisible="{Binding IsClickable}"
-                                            Command="{Binding $parent[views:UsageStatsView].((vm:UsageStatsViewModel)DataContext).OpenRankedRowCommand}"
-                                            CommandParameter="{Binding}">
-                                        <StackPanel Spacing="5">
-                                            <Grid ColumnDefinitions="*,54,74,76" ColumnSpacing="6">
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding Title}"
-                                                           FontSize="12.5"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" />
-                                                <Border Grid.Column="1"
-                                                        Background="{StaticResource AumSharePillBg}"
-                                                        CornerRadius="5"
-                                                        Padding="6,1.5"
-                                                        HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding ShareText}"
-                                                               FontFamily="{StaticResource FontFamilyMono}"
-                                                               FontSize="11"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{StaticResource AumSharePillFg}" />
-                                                </Border>
-                                                <TextBlock Grid.Column="2"
-                                                           Text="{Binding TotalTokensText}"
-                                                           FontFamily="{StaticResource FontFamilyMono}"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                                           HorizontalAlignment="Right"
-                                                           VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding SpeedText}"
-                                                           FontFamily="{StaticResource FontFamilyMono}"
-                                                           FontSize="11.5"
-                                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                                           HorizontalAlignment="Right"
-                                                           VerticalAlignment="Center" />
-                                            </Grid>
+                    <StackPanel Grid.Column="3" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumInputBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="新输入" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="{Binding InputTokensText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding InputShareText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
+                        </StackPanel>
+                    </StackPanel>
 
-                                            <controls:FourSegmentBar Height="4.5"
-                                                                     InputTokens="{Binding InputTokens}"
-                                                                     CacheReadTokens="{Binding CacheReadTokens}"
-                                                                     ThinkingTokens="{Binding ThinkingTokens}"
-                                                                     ResponseTokens="{Binding ResponseTokens}"
-                                                                     ScaleRatio="{Binding ScaleRatio}" />
+                    <StackPanel Grid.Column="4" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="缓存读取" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="{Binding CacheReadTokensText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding CacheReadShareText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
+                        </StackPanel>
+                    </StackPanel>
 
-                                            <DockPanel>
-                                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumInputBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
-                                                            <Run Text="输入 " /><Run Text="{Binding InputText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
-                                                        </TextBlock>
-                                                    </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
-                                                            <Run Text="缓存 " /><Run Text="{Binding CacheText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
-                                                        </TextBlock>
-                                                    </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumThinkingBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
-                                                            <Run Text="思考 " /><Run Text="{Binding ThinkingText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
-                                                        </TextBlock>
-                                                    </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumOutputBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
-                                                            <Run Text="输出 " /><Run Text="{Binding ResponseText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
-                                                        </TextBlock>
-                                                    </StackPanel>
-                                                </StackPanel>
-                                                <TextBlock DockPanel.Dock="Right"
-                                                           Text="{Binding CallsText}"
-                                                           FontFamily="{StaticResource FontFamilyMono}"
-                                                           FontSize="11"
-                                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                                           HorizontalAlignment="Right"
-                                                           VerticalAlignment="Center" />
-                                            </DockPanel>
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
-                </Border>
-
-                <Grid Grid.Column="1" RowDefinitions="0.88*,1.12*" RowSpacing="12">
-                    <!-- 拥堵雷达 -->
-                    <Border Grid.Row="0" Classes="aum-card" Padding="15,12">
-                        <DockPanel LastChildFill="True">
-                            <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,8">
-                                <TextBlock DockPanel.Dock="Left"
-                                           Text="拥堵雷达"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource GoogleInkPrimary}"
-                                           VerticalAlignment="Center" />
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Border Width="7" Height="7" CornerRadius="2" Background="#EEF1F6" />
-                                        <TextBlock Text="无样本" FontSize="10.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Border Width="7" Height="7" CornerRadius="2" Background="#34B368" />
-                                        <TextBlock Text="流畅" FontSize="10.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Border Width="7" Height="7" CornerRadius="2" Background="#E6991A" />
-                                        <TextBlock Text="偏慢" FontSize="10.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Border Width="7" Height="7" CornerRadius="2" Background="#E34D42" />
-                                        <TextBlock Text="拥堵" FontSize="10.5" Foreground="{StaticResource GoogleInkSecondary}" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </DockPanel>
-
-                            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                                          VerticalScrollBarVisibility="Auto">
-                                <controls:CongestionRadarControl Rows="{Binding CongestionRows}" />
-                            </ScrollViewer>
-                        </DockPanel>
-                    </Border>
-
-                    <!-- 月度统计 -->
-                    <Border Grid.Row="1" Classes="aum-card" Padding="15,12">
-                        <DockPanel LastChildFill="True">
-                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,0,6">
-                                <TextBlock Text="月度统计" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource GoogleInkPrimary}" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding MonthlyYearText}"
-                                           IsVisible="{Binding !HasMultipleYears}"
-                                           FontFamily="{StaticResource FontFamilyMono}"
-                                           FontSize="12"
-                                           Foreground="{StaticResource GoogleInkSecondary}"
-                                           VerticalAlignment="Center" />
-                                <ListBox Classes="m3-seg-sm"
-                                         IsVisible="{Binding HasMultipleYears}"
-                                         ItemsSource="{Binding AvailableYears}"
-                                         SelectedIndex="{Binding SelectedYearIndex, Mode=TwoWay}"
-                                         VerticalAlignment="Center" />
-                            </StackPanel>
-
-                            <controls:MonthlyUsageChart Buckets="{Binding MonthlyBuckets}" />
-                        </DockPanel>
-                    </Border>
+                    <StackPanel Grid.Column="5" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource AumOutputBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="输出用量" FontSize="11.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="{Binding OutputTokensText}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Bottom" />
+                            <TextBlock Text="{Binding OutputShareText}"
+                                       FontSize="11"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,2" />
+                        </StackPanel>
+                    </StackPanel>
                 </Grid>
+
+                <controls:FourSegmentBar Height="4.5"
+                                         InputTokens="{Binding OverviewInputTokens}"
+                                         CacheReadTokens="{Binding OverviewCacheTokens}"
+                                         ThinkingTokens="{Binding OverviewThinkingTokens}"
+                                         ResponseTokens="{Binding OverviewResponseTokens}"
+                                         ScaleRatio="1.0" />
+            </StackPanel>
+        </atom:Card>
+
+        <!-- Row 2：宽屏双栏（与 Row 3 统一 1.25* : 1* 中轴对齐） -->
+        <Grid Grid.Row="1" ColumnDefinitions="1.25*,1*" ColumnSpacing="14">
+            <atom:Card Grid.Column="0" SizeType="Small">
+                <DockPanel LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Top"
+                               Text="用量趋势"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{atom:SharedTokenResource ColorText}"
+                               Margin="0,0,0,6" />
+                    <controls:UsageTrendChart Buckets="{Binding TrendBuckets}" />
+                </DockPanel>
+            </atom:Card>
+
+            <atom:Card Grid.Column="1" SizeType="Small">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,6">
+                        <DockPanel LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="上下文窗口"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding ContextHeaderRatioText}"
+                                       FontSize="12"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Right" />
+                        </DockPanel>
+
+                        <controls:ContextSegmentBar Height="7"
+                                                    Breakdown="{Binding AverageContextBreakdown}" />
+                    </StackPanel>
+
+                    <ItemsControl ItemsSource="{Binding ContextChannels}"
+                                  IsVisible="{Binding HasContextChannels}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,-16,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="2" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ContextChannelItemVm">
+                                <DockPanel Margin="0,3,16,3">
+                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="2" Background="{Binding DotBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Label}"
+                                                   FontSize="12"
+                                                   Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding TokensText}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{atom:SharedTokenResource ColorText}"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+            </atom:Card>
+        </Grid>
+
+        <!-- Row 3：宽屏双栏（与 Row 2 统一 1.25* : 1* 中轴对齐） -->
+        <Grid Grid.Row="2" ColumnDefinitions="1.25*,1*" ColumnSpacing="14">
+            <atom:Card Grid.Column="0" SizeType="Small" VerticalAlignment="Stretch">
+                <DockPanel LastChildFill="True">
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,10">
+                        <atom:Segmented DockPanel.Dock="Left"
+                                        SizeType="Small"
+                                        SelectedIndex="{Binding SelectedRankingTabIndex, Mode=TwoWay}"
+                                        VerticalAlignment="Center">
+                            <atom:SegmentedItem Content="{Binding ModelTabTitle}" />
+                            <atom:SegmentedItem Content="{Binding WorkspaceTabTitle}" />
+                            <atom:SegmentedItem Content="{Binding ConversationTabTitle}" />
+                        </atom:Segmented>
+                        <atom:Segmented DockPanel.Dock="Right"
+                                        SizeType="Small"
+                                        SelectedIndex="{Binding SelectedRankingSortIndex, Mode=TwoWay}"
+                                        VerticalAlignment="Center">
+                            <atom:SegmentedItem Content="Token" />
+                            <atom:SegmentedItem Content="均速" />
+                            <atom:SegmentedItem Content="调用" />
+                        </atom:Segmented>
+                    </DockPanel>
+
+                    <atom:ListBox Classes="plain-list"
+                                  IsBorderless="True"
+                                  IsSelectable="False"
+                                  IsShowEmptyIndicator="False"
+                                  SizeType="Small"
+                                  ItemsSource="{Binding ActiveRankingRows}">
+                        <atom:ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </atom:ListBox.ItemsPanel>
+                        <atom:ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RankedBarRowVm">
+                                <atom:Button Classes="row-action"
+                                             ContentPadding="6,6"
+                                             IsHitTestVisible="{Binding IsClickable}"
+                                             Command="{Binding $parent[views:UsageStatsView].((vm:UsageStatsViewModel)DataContext).OpenRankedRowCommand}"
+                                             CommandParameter="{Binding}">
+                                    <StackPanel Spacing="5">
+                                        <Grid ColumnDefinitions="*,58,74,76" ColumnSpacing="6">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding Title}"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" />
+                                            <atom:Tag Grid.Column="1"
+                                                      Text="{Binding ShareText}"
+                                                      TagColor="green"
+                                                      Variant="Filled"
+                                                      FontWeight="SemiBold"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding TotalTokensText}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3"
+                                                       Text="{Binding SpeedText}"
+                                                       FontSize="11.5"
+                                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <controls:FourSegmentBar Height="4.5"
+                                                                 InputTokens="{Binding InputTokens}"
+                                                                 CacheReadTokens="{Binding CacheReadTokens}"
+                                                                 ThinkingTokens="{Binding ThinkingTokens}"
+                                                                 ResponseTokens="{Binding ResponseTokens}"
+                                                                 ScaleRatio="{Binding ScaleRatio}" />
+
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumInputBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock FontSize="11" Foreground="{atom:SharedTokenResource ColorTextSecondary}">
+                                                        <Run Text="输入 " /><Run Text="{Binding InputText}" FontWeight="Medium" Foreground="{atom:SharedTokenResource ColorText}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock FontSize="11" Foreground="{atom:SharedTokenResource ColorTextSecondary}">
+                                                        <Run Text="缓存 " /><Run Text="{Binding CacheText}" FontWeight="Medium" Foreground="{atom:SharedTokenResource ColorText}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumThinkingBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock FontSize="11" Foreground="{atom:SharedTokenResource ColorTextSecondary}">
+                                                        <Run Text="思考 " /><Run Text="{Binding ThinkingText}" FontWeight="Medium" Foreground="{atom:SharedTokenResource ColorText}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumOutputBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock FontSize="11" Foreground="{atom:SharedTokenResource ColorTextSecondary}">
+                                                        <Run Text="输出 " /><Run Text="{Binding ResponseText}" FontWeight="Medium" Foreground="{atom:SharedTokenResource ColorText}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding CallsText}"
+                                                       FontSize="11"
+                                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </atom:Button>
+                            </DataTemplate>
+                        </atom:ListBox.ItemTemplate>
+                    </atom:ListBox>
+                </DockPanel>
+            </atom:Card>
+
+            <Grid Grid.Column="1" RowDefinitions="0.88*,1.12*" RowSpacing="12">
+                <!-- 拥堵雷达 -->
+                <atom:Card Grid.Row="0" SizeType="Small">
+                    <DockPanel LastChildFill="True">
+                        <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,8">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="拥堵雷达"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{atom:SharedTokenResource ColorText}"
+                                       VerticalAlignment="Center" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Border Width="7" Height="7" CornerRadius="2" Background="#EEF1F6" />
+                                    <TextBlock Text="无样本" FontSize="10.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Border Width="7" Height="7" CornerRadius="2" Background="#34B368" />
+                                    <TextBlock Text="流畅" FontSize="10.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Border Width="7" Height="7" CornerRadius="2" Background="#E6991A" />
+                                    <TextBlock Text="偏慢" FontSize="10.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Border Width="7" Height="7" CornerRadius="2" Background="#E34D42" />
+                                    <TextBlock Text="拥堵" FontSize="10.5" Foreground="{atom:SharedTokenResource ColorTextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <controls:CongestionRadarControl DockPanel.Dock="Top"
+                                                         HeaderOnly="True"
+                                                         Margin="0,0,12,2" />
+
+                        <atom:ScrollViewer IsLiteMode="True"
+                                           HorizontalScrollBarVisibility="Disabled"
+                                           VerticalScrollBarVisibility="Auto"
+                                           Padding="0,0,12,0">
+                            <controls:CongestionRadarControl ShowHeader="False"
+                                                             Rows="{Binding CongestionRows}" />
+                        </atom:ScrollViewer>
+                    </DockPanel>
+                </atom:Card>
+
+                <!-- 月度统计 -->
+                <atom:Card Grid.Row="1" SizeType="Small">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,0,6">
+                            <TextBlock Text="月度统计" FontSize="13" FontWeight="SemiBold" Foreground="{atom:SharedTokenResource ColorText}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MonthlyYearText}"
+                                       IsVisible="{Binding !HasMultipleYears}"
+                                       FontSize="12"
+                                       Foreground="{atom:SharedTokenResource ColorTextSecondary}"
+                                       VerticalAlignment="Center" />
+                            <atom:Segmented SizeType="Small"
+                                            IsVisible="{Binding HasMultipleYears}"
+                                            ItemsSource="{Binding AvailableYears}"
+                                            SelectedIndex="{Binding SelectedYearIndex, Mode=TwoWay}"
+                                            VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <controls:MonthlyUsageChart Buckets="{Binding MonthlyBuckets}" />
+                    </DockPanel>
+                </atom:Card>
             </Grid>
+        </Grid>
     </Grid>
 </rxui:ReactiveUserControl>

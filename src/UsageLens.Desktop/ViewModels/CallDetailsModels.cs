@@ -1,4 +1,3 @@
-using Avalonia.Media;
 using ReactiveUI;
 using ReactiveUI.SourceGenerators;
 using UsageLens.Core.Models;
@@ -25,8 +24,7 @@ public sealed record AgentEventItemVm(
     string StepBadge,
     string TimeText,
     string KindLabel,
-    IBrush KindBadgeBg,
-    IBrush KindBadgeFg,
+    string KindTagColor,
     string Title,
     string DetailText,
     bool HasDetail,

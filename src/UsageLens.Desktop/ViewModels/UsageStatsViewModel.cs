@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Reactive.Linq;
+using AtomUI.Desktop.Controls;
 using ReactiveUI;
 using ReactiveUI.SourceGenerators;
 using UsageLens.Core.Formatting;
@@ -48,7 +49,8 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
     private bool _syncingTimeSelection;
 
     [Reactive] private int _selectedRangeIndex;
-    [Reactive] private DateTime? _selectedDate;
+    [Reactive] private DateViewerRange _selectedDateRange = new(null, null);
+    [Reactive] private string _selectedDateLabel = "按日期";
     [Reactive] private int _selectedRankingTabIndex;
     [Reactive] private int _selectedRankingSortIndex;
     [Reactive] private int _selectedYearIndex;
@@ -117,7 +119,8 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
                     _syncingTimeSelection = true;
                     try
                     {
-                        SelectedDate = null;
+                        SelectedDateRange = new DateViewerRange(null, null);
+                        SelectedDateLabel = "按日期";
                     }
                     finally
                     {
@@ -131,12 +134,18 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
                 }
             });
 
-        _dateSubscription = this.WhenAnyValue(static x => x.SelectedDate)
+        _dateSubscription = this.WhenAnyValue(static x => x.SelectedDateRange)
             .DistinctUntilChanged()
             .Skip(1)
-            .Subscribe(dt =>
+            .Subscribe(range =>
             {
                 if (_syncingTimeSelection)
+                {
+                    return;
+                }
+
+                // 仅在起止两个日期都选定后切换为自定义范围视图（选第一个日期时保持弹层继续选第二个）
+                if (!range.Start.HasValue || !range.End.HasValue)
                 {
                     return;
                 }
@@ -144,14 +153,7 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
                 _syncingTimeSelection = true;
                 try
                 {
-                    if (dt.HasValue)
-                    {
-                        SelectedRangeIndex = -1;
-                    }
-                    else if (SelectedRangeIndex < 0)
-                    {
-                        SelectedRangeIndex = 0;
-                    }
+                    SelectedRangeIndex = -1;
                 }
                 finally
                 {
@@ -191,6 +193,11 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
     public string UrlPathSegment => "stats";
     public IScreen HostScreen { get; }
 
+    /// <summary>
+    /// 双月面板左月默认展示上月、右月展示本月，方便直接勾选近期历史日期范围。
+    /// </summary>
+    public DateTime RangeDisplayDate { get; } = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(-1);
+
     public ObservableCollection<int> AvailableYears { get; } = [];
     public ObservableCollection<ContextChannelItemVm> ContextChannels { get; } = [];
     public ObservableCollection<RankedBarRowVm> ActiveRankingRows { get; } = [];
@@ -228,16 +235,37 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
         var now = DateTime.Now;
         UsageStatisticsSnapshot snapshot;
 
-        if (SelectedDate.HasValue)
+        if (SelectedDateRange is { Start: { } rawStart, End: { } rawEnd })
         {
-            var picked = DateOnly.FromDateTime(SelectedDate.Value);
-            DateSpanText = picked.Year == now.Year
-                ? $"{picked.Month}月{picked.Day}日"
-                : $"{picked.Year}年{picked.Month}月{picked.Day}日";
-            snapshot = _dataService.GetStatisticsForDate(picked);
+            var start = DateOnly.FromDateTime(rawStart);
+            var end = DateOnly.FromDateTime(rawEnd);
+            if (end < start)
+            {
+                (start, end) = (end, start);
+            }
+
+            if (start == end)
+            {
+                SelectedDateLabel = start.ToString("MM-dd", CultureInfo.InvariantCulture);
+                DateSpanText = start.Year == now.Year
+                    ? $"{start.Month}月{start.Day}日"
+                    : $"{start.Year}年{start.Month}月{start.Day}日";
+            }
+            else
+            {
+                SelectedDateLabel = start.Year == end.Year
+                    ? $"{start:MM-dd} ~ {end:MM-dd}"
+                    : $"{start:yy-MM-dd} ~ {end:yy-MM-dd}";
+                DateSpanText = start.Year == now.Year && end.Year == now.Year
+                    ? $"{start.Month}月{start.Day}日 – {end.Month}月{end.Day}日"
+                    : $"{start.Year}年{start.Month}月{start.Day}日 – {end.Year}年{end.Month}月{end.Day}日";
+            }
+
+            snapshot = _dataService.GetStatisticsForDateRange(start, end);
         }
         else
         {
+            SelectedDateLabel = "按日期";
             var range = SelectedRangeIndex switch
             {
                 1 => UsageTimeRange.ThisWeek,

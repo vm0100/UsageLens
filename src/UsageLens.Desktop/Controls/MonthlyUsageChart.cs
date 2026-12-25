@@ -44,33 +44,38 @@ public sealed class MonthlyUsageChart : Control
         var buckets = Buckets;
         if (buckets is null || buckets.Count == 0)
         {
-            UpdateHover(-1);
+            UpdateHover(-1, null);
             return;
         }
 
         const double padX = 8;
         var plotW = Math.Max(1, Bounds.Width - padX * 2);
-        var x = e.GetPosition(this).X - padX;
+        var pos = e.GetPosition(this);
+        var x = pos.X - padX;
         if (x < 0 || x > plotW)
         {
-            UpdateHover(-1);
+            UpdateHover(-1, null);
             return;
         }
 
         var idx = Math.Clamp((int)(x / (plotW / buckets.Count)), 0, buckets.Count - 1);
-        UpdateHover(idx);
+        UpdateHover(idx, pos);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        UpdateHover(-1);
+        UpdateHover(-1, null);
     }
 
-    private void UpdateHover(int nextIndex)
+    private void UpdateHover(int nextIndex, Point? pointer)
     {
         if (_hoveredIndex == nextIndex)
         {
+            if (nextIndex >= 0 && pointer is { } pt)
+            {
+                ChartTheme.UpdateTooltipPosition(this, pt);
+            }
             return;
         }
 
@@ -81,7 +86,7 @@ public sealed class MonthlyUsageChart : Control
             var b = buckets[_hoveredIndex];
             if (b.CallCount == 0)
             {
-                ToolTip.SetTip(this, $"{b.Year} 年 {b.Month} 月 · 暂无数据");
+                ChartTheme.SetTooltip(this, $"{b.Year} 年 {b.Month} 月 · 暂无数据", pointer);
             }
             else
             {
@@ -99,12 +104,12 @@ public sealed class MonthlyUsageChart : Control
                         sb.Append(CultureInfo.InvariantCulture, $"\n· {m.DisplayName}: {UsageFormatters.FormatTokens(m.TotalTokens)} ({pct:F1}%)");
                     }
                 }
-                ToolTip.SetTip(this, sb.ToString());
+                ChartTheme.SetTooltip(this, sb.ToString(), pointer);
             }
         }
         else
         {
-            ToolTip.SetTip(this, null);
+            ChartTheme.SetTooltip(this, null);
         }
 
         InvalidateVisual();

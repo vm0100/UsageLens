@@ -1,3 +1,4 @@
+using AtomUI.Desktop.Controls;
 using ReactiveUI.Avalonia;
 using UsageLens.Desktop.ViewModels;
 
@@ -8,5 +9,13 @@ public sealed partial class UsageStatsView : ReactiveUserControl<UsageStatsViewM
     public UsageStatsView()
     {
         InitializeComponent();
+    }
+
+    private void OnRangeDateViewerSelected(object? sender, RangeDateViewerSelectedEventArgs e)
+    {
+        if (e.Value is { Start: not null, End: not null })
+        {
+            DateTriggerButton.Flyout?.Hide();
+        }
     }
 }

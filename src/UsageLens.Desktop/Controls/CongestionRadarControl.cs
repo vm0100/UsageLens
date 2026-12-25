@@ -16,6 +16,12 @@ public sealed class CongestionRadarControl : Control
     public static readonly StyledProperty<IReadOnlyList<ModelCongestionRow>?> RowsProperty =
         AvaloniaProperty.Register<CongestionRadarControl, IReadOnlyList<ModelCongestionRow>?>(nameof(Rows));
 
+    public static readonly StyledProperty<bool> HeaderOnlyProperty =
+        AvaloniaProperty.Register<CongestionRadarControl, bool>(nameof(HeaderOnly));
+
+    public static readonly StyledProperty<bool> ShowHeaderProperty =
+        AvaloniaProperty.Register<CongestionRadarControl, bool>(nameof(ShowHeader), true);
+
     private static readonly IBrush PrimaryTextBrush = new SolidColorBrush(Color.FromRgb(31, 35, 41));
     private static readonly IBrush MutedTextBrush = new SolidColorBrush(Color.FromRgb(115, 122, 134));
     private static readonly IBrush EmptyCellBrush = new SolidColorBrush(Color.FromRgb(238, 241, 246));
@@ -36,8 +42,8 @@ public sealed class CongestionRadarControl : Control
 
     static CongestionRadarControl()
     {
-        AffectsMeasure<CongestionRadarControl>(RowsProperty);
-        AffectsRender<CongestionRadarControl>(RowsProperty);
+        AffectsMeasure<CongestionRadarControl>(RowsProperty, HeaderOnlyProperty, ShowHeaderProperty);
+        AffectsRender<CongestionRadarControl>(RowsProperty, HeaderOnlyProperty, ShowHeaderProperty);
     }
 
     public IReadOnlyList<ModelCongestionRow>? Rows
@@ -46,53 +52,81 @@ public sealed class CongestionRadarControl : Control
         set => SetValue(RowsProperty, value);
     }
 
+    public bool HeaderOnly
+    {
+        get => GetValue(HeaderOnlyProperty);
+        set => SetValue(HeaderOnlyProperty, value);
+    }
+
+    public bool ShowHeader
+    {
+        get => GetValue(ShowHeaderProperty);
+        set => SetValue(ShowHeaderProperty, value);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        var count = Rows?.Count ?? 0;
-        var h = count == 0 ? 36 : HeaderHeight + count * RowHeight + 4;
         var w = double.IsInfinity(availableSize.Width) ? 600 : availableSize.Width;
+        if (HeaderOnly)
+        {
+            return new Size(w, HeaderHeight);
+        }
+
+        var count = Rows?.Count ?? 0;
+        var topH = ShowHeader ? HeaderHeight : 0;
+        var h = count == 0 ? 32 : topH + count * RowHeight + 4;
         return new Size(w, h);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (HeaderOnly)
+        {
+            return;
+        }
+
         var rows = Rows;
         if (rows is null || rows.Count == 0)
         {
-            UpdateHover(-1, -1);
+            UpdateHover(-1, -1, null);
             return;
         }
 
+        var topH = ShowHeader ? HeaderHeight : 0;
         var pt = e.GetPosition(this);
         var matrixW = Bounds.Width - LeftColWidth - RightColWidth - 12;
-        if (matrixW <= 24 || pt.Y < HeaderHeight || pt.X < LeftColWidth || pt.X > LeftColWidth + matrixW)
+        if (matrixW <= 24 || pt.Y < topH || pt.X < LeftColWidth || pt.X > LeftColWidth + matrixW)
         {
-            UpdateHover(-1, -1);
+            UpdateHover(-1, -1, null);
             return;
         }
 
-        var rowIdx = (int)((pt.Y - HeaderHeight) / RowHeight);
+        var rowIdx = (int)((pt.Y - topH) / RowHeight);
         var hourIdx = (int)((pt.X - LeftColWidth) / (matrixW / 24.0));
         if (rowIdx < 0 || rowIdx >= rows.Count || hourIdx < 0 || hourIdx >= 24)
         {
-            UpdateHover(-1, -1);
+            UpdateHover(-1, -1, null);
             return;
         }
 
-        UpdateHover(rowIdx, hourIdx);
+        UpdateHover(rowIdx, hourIdx, pt);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        UpdateHover(-1, -1);
+        UpdateHover(-1, -1, null);
     }
 
-    private void UpdateHover(int rowIdx, int hourIdx)
+    private void UpdateHover(int rowIdx, int hourIdx, Point? pointer)
     {
         if (_hoverRow == rowIdx && _hoverHour == hourIdx)
         {
+            if (rowIdx >= 0 && pointer is { } pt)
+            {
+                ChartTheme.UpdateTooltipPosition(this, pt);
+            }
             return;
         }
 
@@ -114,11 +148,11 @@ public sealed class CongestionRadarControl : Control
             var tip = cell.CallCount == 0
                 ? $"{row.ModelDisplayName} · {_hoverHour:D2}:00–{_hoverHour:D2}:59\n无样本"
                 : $"{row.ModelDisplayName} · {_hoverHour:D2}:00–{_hoverHour:D2}:59\n状态: {tierLabel}（{cell.CallCount} 次）\n平均首字: {UsageFormatters.FormatDuration(cell.AvgTtftSec)} · 基准: {UsageFormatters.FormatDuration(row.BaselineTtftSec)}\n平均速度: {UsageFormatters.FormatSpeed(cell.AvgTokPerSec)}";
-            ToolTip.SetTip(this, tip);
+            ChartTheme.SetTooltip(this, tip, pointer);
         }
         else
         {
-            ToolTip.SetTip(this, null);
+            ChartTheme.SetTooltip(this, null);
         }
 
         InvalidateVisual();
@@ -127,10 +161,35 @@ public sealed class CongestionRadarControl : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var rows = Rows;
         var typeface = ChartTheme.UiTypeface;
         var monoTypeface = ChartTheme.MonoTypeface;
 
+        var matrixW = Math.Max(120, Bounds.Width - LeftColWidth - RightColWidth - 12);
+        var cellSlot = matrixW / 24.0;
+        var cellW = Math.Max(4, cellSlot - 3);
+        var cellH = 14.0;
+
+        if (HeaderOnly || ShowHeader)
+        {
+            // 顶部列标题：模型 | 00 06 12 18 23 | 基准
+            context.DrawText(new FormattedText("模型", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush), new Point(0, 2));
+            foreach (var h in HourTicks)
+            {
+                var hx = LeftColWidth + h * cellSlot;
+                var ht = new FormattedText($"{h:D2}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, MutedTextBrush);
+                context.DrawText(ht, new Point(hx, 2));
+            }
+
+            var baseHead = new FormattedText("基准", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush);
+            context.DrawText(baseHead, new Point(Bounds.Width - baseHead.Width, 2));
+
+            if (HeaderOnly)
+            {
+                return;
+            }
+        }
+
+        var rows = Rows;
         if (rows is null || rows.Count == 0)
         {
             var empty = new FormattedText("暂无延迟样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, MutedTextBrush);
@@ -138,28 +197,13 @@ public sealed class CongestionRadarControl : Control
             return;
         }
 
-        var matrixW = Math.Max(120, Bounds.Width - LeftColWidth - RightColWidth - 12);
-        var cellSlot = matrixW / 24.0;
-        var cellW = Math.Max(4, cellSlot - 3);
-        var cellH = 14.0;
-
-        // 顶部列标题：模型 | 00 06 12 18 23 | 基准
-        context.DrawText(new FormattedText("模型", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush), new Point(0, 2));
-        foreach (var h in HourTicks)
-        {
-            var hx = LeftColWidth + h * cellSlot;
-            var ht = new FormattedText($"{h:D2}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, MutedTextBrush);
-            context.DrawText(ht, new Point(hx, 2));
-        }
-
-        var baseHead = new FormattedText("基准", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush);
-        context.DrawText(baseHead, new Point(Bounds.Width - baseHead.Width, 2));
+        var topH = ShowHeader ? HeaderHeight : 0;
 
         // 逐行绘制 24 小时矩阵
         for (var r = 0; r < rows.Count; r++)
         {
             var row = rows[r];
-            var rowY = HeaderHeight + r * RowHeight;
+            var rowY = topH + r * RowHeight;
             var nameText = new FormattedText(row.ModelDisplayName, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, PrimaryTextBrush)
             {
                 MaxTextWidth = LeftColWidth - 10,

@@ -33,23 +33,26 @@ public sealed class ContextSegmentBar : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        var x = e.GetPosition(this).X;
+        var pos = e.GetPosition(this);
+        var x = pos.X;
         foreach (var (x1, x2, slice) in _segments)
         {
             if (x >= x1 && x <= x2)
             {
-                ToolTip.SetTip(
+                ChartTheme.SetTooltip(
                     this,
-                    $"{slice.Label}: {UsageFormatters.FormatTokens(slice.Tokens)} ({slice.PercentOfContext:F1}%)");
+                    $"{slice.Label}: {UsageFormatters.FormatTokens(slice.Tokens)} ({slice.PercentOfContext:F1}%)",
+                    pos);
                 return;
             }
         }
 
         if (Breakdown is { } bd)
         {
-            ToolTip.SetTip(
+            ChartTheme.SetTooltip(
                 this,
-                $"上下文窗口: {UsageFormatters.FormatTokens(bd.EffectiveUsedTokens)} / {UsageFormatters.FormatTokens(bd.MaxContextTokens)} ({bd.UsagePercent:F1}%)");
+                $"上下文窗口: {UsageFormatters.FormatTokens(bd.EffectiveUsedTokens)} / {UsageFormatters.FormatTokens(bd.MaxContextTokens)} ({bd.UsagePercent:F1}%)",
+                pos);
         }
     }
 

@@ -54,29 +54,34 @@ public sealed class UsageTrendChart : Control
         var buckets = Buckets;
         if (buckets is null || buckets.Count == 0)
         {
-            UpdateHover(-1);
+            UpdateHover(-1, null);
             return;
         }
 
         const double padX = 14;
         var plotW = Math.Max(1, Bounds.Width - padX * 2);
-        var x = Math.Clamp(e.GetPosition(this).X - padX, 0, plotW);
+        var pos = e.GetPosition(this);
+        var x = Math.Clamp(pos.X - padX, 0, plotW);
         var idx = buckets.Count == 1
             ? 0
             : Math.Clamp((int)Math.Round(x / plotW * (buckets.Count - 1)), 0, buckets.Count - 1);
-        UpdateHover(idx);
+        UpdateHover(idx, pos);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        UpdateHover(-1);
+        UpdateHover(-1, null);
     }
 
-    private void UpdateHover(int nextIndex)
+    private void UpdateHover(int nextIndex, Point? pointer)
     {
         if (_hoveredIndex == nextIndex)
         {
+            if (nextIndex >= 0 && pointer is { } pt)
+            {
+                ChartTheme.UpdateTooltipPosition(this, pt);
+            }
             return;
         }
 
@@ -85,13 +90,14 @@ public sealed class UsageTrendChart : Control
         if (_hoveredIndex >= 0 && buckets is not null && _hoveredIndex < buckets.Count)
         {
             var b = buckets[_hoveredIndex];
-            ToolTip.SetTip(
+            ChartTheme.SetTooltip(
                 this,
-                $"{b.Label}\n总计: {UsageFormatters.FormatTokens(b.TotalTokens)}（{b.CallCount} 次）\n缓存: {UsageFormatters.FormatTokens(b.CacheReadTokens)} ({UsageFormatters.FormatPercent(b.CacheHitPercent)})\n输入: {UsageFormatters.FormatTokens(b.InputTokens)} · 输出: {UsageFormatters.FormatTokens(b.OutputTokens)}\n均速: {UsageFormatters.FormatSpeed(b.AvgTokPerSec)} · 首字: {UsageFormatters.FormatDuration(b.AvgTtftSec)}");
+                $"{b.Label}\n总计: {UsageFormatters.FormatTokens(b.TotalTokens)}（{b.CallCount} 次）\n缓存: {UsageFormatters.FormatTokens(b.CacheReadTokens)} ({UsageFormatters.FormatPercent(b.CacheHitPercent)})\n输入: {UsageFormatters.FormatTokens(b.InputTokens)} · 输出: {UsageFormatters.FormatTokens(b.OutputTokens)}\n均速: {UsageFormatters.FormatSpeed(b.AvgTokPerSec)} · 首字: {UsageFormatters.FormatDuration(b.AvgTtftSec)}",
+                pointer);
         }
         else
         {
-            ToolTip.SetTip(this, null);
+            ChartTheme.SetTooltip(this, null);
         }
 
         InvalidateVisual();

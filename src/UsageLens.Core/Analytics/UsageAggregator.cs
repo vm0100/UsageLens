@@ -68,6 +68,40 @@ public static class UsageAggregator
             defaultMaxHour: isToday ? now.Hour : 23);
     }
 
+    public static UsageStatisticsSnapshot BuildSnapshotForDateRange(
+        IReadOnlyList<ConversationUsageRecord> conversations,
+        DateOnly startDate,
+        DateOnly endDate,
+        DateTimeOffset? nowOverride = null)
+    {
+        if (endDate < startDate)
+        {
+            (startDate, endDate) = (endDate, startDate);
+        }
+
+        if (startDate == endDate)
+        {
+            return BuildSnapshotForDate(conversations, startDate, nowOverride);
+        }
+
+        var startLocal = new DateTime(startDate.Year, startDate.Month, startDate.Day, 0, 0, 0, DateTimeKind.Local);
+        var endNextLocal = new DateTime(endDate.Year, endDate.Month, endDate.Day, 0, 0, 0, DateTimeKind.Local).AddDays(1);
+        var windowStart = new DateTimeOffset(startLocal, TimeZoneInfo.Local.GetUtcOffset(startLocal));
+        var windowEnd = new DateTimeOffset(endNextLocal, TimeZoneInfo.Local.GetUtcOffset(endNextLocal));
+
+        return BuildSnapshotCore(
+            conversations,
+            UsageTimeRange.All,
+            windowEnd.AddSeconds(-1),
+            windowStart,
+            windowEnd,
+            isHourly: false,
+            hourlyDayStart: windowStart,
+            defaultMaxHour: 23,
+            customDailyStart: startDate,
+            customDailyEnd: endDate);
+    }
+
     public static UsageMetricsSummary Summarize(IEnumerable<ModelCallStep> steps, int? conversationCountOverride = null)
     {
         var convIds = conversationCountOverride.HasValue ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -202,7 +236,9 @@ public static class UsageAggregator
         DateTimeOffset? windowEnd,
         bool isHourly,
         DateTimeOffset hourlyDayStart,
-        int defaultMaxHour)
+        int defaultMaxHour,
+        DateOnly? customDailyStart = null,
+        DateOnly? customDailyEnd = null)
     {
         MetricsAccumulator totalAcc = default;
         var activeConvCount = 0;
@@ -427,7 +463,7 @@ public static class UsageAggregator
         }
         else
         {
-            trend = BuildDailyTrend(dailyAccs!, range, generatedAt, minObservedDate);
+            trend = BuildDailyTrend(dailyAccs!, range, generatedAt, minObservedDate, customDailyStart, customDailyEnd);
         }
 
         // 4. 模型排行与拥堵雷达
@@ -491,8 +527,27 @@ public static class UsageAggregator
         Dictionary<DateOnly, MetricsAccumulator> dailyAccs,
         UsageTimeRange range,
         DateTimeOffset nowLocal,
-        DateOnly minObservedDate)
+        DateOnly minObservedDate,
+        DateOnly? customDailyStart,
+        DateOnly? customDailyEnd)
     {
+        if (customDailyStart.HasValue && customDailyEnd.HasValue)
+        {
+            var startLocal = new DateTime(customDailyStart.Value.Year, customDailyStart.Value.Month, customDailyStart.Value.Day, 0, 0, 0, DateTimeKind.Local);
+            var customStart = new DateTimeOffset(startLocal, TimeZoneInfo.Local.GetUtcOffset(startLocal));
+            var customDays = Math.Max(1, customDailyEnd.Value.DayNumber - customDailyStart.Value.DayNumber + 1);
+            var customBuckets = new List<TrendBucket>(customDays);
+            for (var d = 0; d < customDays; d++)
+            {
+                var dateKey = customDailyStart.Value.AddDays(d);
+                var dayStart = customStart.AddDays(d);
+                dailyAccs.TryGetValue(dateKey, out var acc);
+                customBuckets.Add(acc.ToTrendBucket(dayStart, dateKey.ToString("MM-dd", CultureInfo.InvariantCulture)));
+            }
+
+            return customBuckets;
+        }
+
         var todayDate = new DateTimeOffset(nowLocal.Year, nowLocal.Month, nowLocal.Day, 0, 0, 0, nowLocal.Offset);
         DateTimeOffset startDate;
 

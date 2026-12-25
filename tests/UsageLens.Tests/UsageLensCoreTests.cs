@@ -216,6 +216,38 @@ public sealed class UsageLensCoreTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void BuildSnapshotForDateRange_AggregatesMultiDayAndSingleDayCorrectly()
+    {
+        var d1 = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.FromHours(8));
+        var d2 = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.FromHours(8));
+        var d3 = new DateTimeOffset(2026, 12, 24, 9, 0, 0, TimeSpan.FromHours(8));
+
+        static ModelCallStep MakeStep(int idx, DateTimeOffset at, long input, long cache, long output) => new(
+            "conv-range", idx, idx, at, "MODEL_TEST", "Test Model", "PLANNER_RESPONSE", "DONE",
+            false, true, input, cache, output, 100, output - 100, 10000, 1000000, 3.0, 1.0, 2.0, 80.0, 80.0, true);
+
+        var conv = new ConversationUsageRecord(
+            "conv-range", "Range Test", "/ws", "ws", "Antigravity", d3,
+            [MakeStep(1, d1, 1000, 9000, 500), MakeStep(2, d2, 2000, 18000, 600), MakeStep(3, d3, 4000, 36000, 700)],
+            null);
+
+        // 传入起止反转也应自动归一化并仅统计 [12-20, 12-22]
+        var multi = UsageAggregator.BuildSnapshotForDateRange([conv], new DateOnly(2026, 12, 22), new DateOnly(2026, 12, 20));
+        Assert.Equal(2, multi.Summary.CallCount);
+        Assert.Equal(3000 + 27000 + 1100, multi.Summary.TotalTokens);
+        Assert.Equal(3, multi.Trend.Count);
+        Assert.Equal("12-20", multi.Trend[0].Label);
+        Assert.Equal("12-21", multi.Trend[1].Label);
+        Assert.Equal("12-22", multi.Trend[2].Label);
+
+        // 起止为同一天时自动按小时分桶
+        var single = UsageAggregator.BuildSnapshotForDateRange([conv], new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 20));
+        Assert.Equal(1, single.Summary.CallCount);
+        Assert.Equal(24, single.Trend.Count);
+        Assert.Equal("00:00", single.Trend[0].Label);
+    }
+
     private static void WriteVarint(List<byte> target, ulong value)
     {
         while (value >= 0x80)

@@ -2,6 +2,18 @@
 
 本项目变更记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/) 规范。
 
+## [1.1.0] - 2026-12-25
+
+### Changed
+- **AtomUI 原生 Design Tokens 主题重构**：新增 `UsageLensThemes`（`ThemeConfigBuilder` 全局主题 + `ThemeConfigProvider` 悬浮窗局部覆写），移除手写 `ControlTemplate` 与自研 `CompactDatePicker`，全面迁移至 AtomUI 原生 `Segmented`、`Card`、`Tag`、`Button`、`ListBox`、`ScrollViewer`、`Flyout`、`RangeDateViewer` 与 `ToolTip`。
+- **日期范围选择**：用量统计右侧日期筛选升级为紧凑双月范围选择（周日首列、无冗余底部栏与清除叉号），支持单日按小时与多日按天趋势聚合。
+- **全端字体统一**：在全局 `DesignToken.FontFamily`、窗口样式、数值指标与全部 Skia 图表中统一使用系统原生字体（macOS `PingFang SC` / Windows `Microsoft YaHei UI`）。
+- **低 I/O 增量同步策略**：移除不可靠的 `FileSystemWatcher`，改为 5 分钟轻量 `stat(db + db-wal)` 签名巡检 + 3 分钟界面唤醒节流 + 仅增量写入新增步骤（无实质模型步变动时零写盘）。
+
+### Fixed
+- 修复「拥堵雷达」表头随列表滚动的问题，拆分固定表头与独立滚动模型行。
+- 修复「月度统计」及全部 6 个图表 `ToolTip` 固定顶部飘位与文字居中问题，改为跟随鼠标指针定位并左对齐。
+
 ## [1.0.1] - 2026-12-25
 
 ### Added

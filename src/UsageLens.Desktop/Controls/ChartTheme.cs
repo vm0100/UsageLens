@@ -1,5 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
+using UsageLens.Desktop.Bootstrap;
+using AtomToolTip = AtomUI.Desktop.Controls.ToolTip;
 
 namespace UsageLens.Desktop.Controls;
 
@@ -8,9 +11,9 @@ namespace UsageLens.Desktop.Controls;
 /// </summary>
 internal static class ChartTheme
 {
-    public static readonly Typeface UiTypeface = new("PingFang SC, SF Pro Text");
-    public static readonly Typeface BoldTypeface = new("PingFang SC, SF Pro Text", FontStyle.Normal, FontWeight.SemiBold);
-    public static readonly Typeface MonoTypeface = new("SF Mono, Menlo, PingFang SC");
+    public static readonly Typeface UiTypeface = new(UsageLensThemes.UiFontFamilyName);
+    public static readonly Typeface BoldTypeface = new(UsageLensThemes.UiFontFamilyName, FontStyle.Normal, FontWeight.SemiBold);
+    public static readonly Typeface MonoTypeface = UiTypeface;
 
     private static readonly Dictionary<string, IBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, AccentStyleSet> AccentCache = new(StringComparer.OrdinalIgnoreCase);
@@ -47,6 +50,36 @@ internal static class ChartTheme
             AccentCache[hex] = styles;
         }
         return styles;
+    }
+
+    public static void SetTooltip(Control control, string? tip, Point? pointer = null)
+    {
+        AtomToolTip.SetIsArrowVisible(control, false);
+        AtomToolTip.SetShowDelay(control, 60);
+        if (pointer is { } pt)
+        {
+            UpdateTooltipPosition(control, pt);
+        }
+        AtomToolTip.SetTip(control, tip);
+    }
+
+    public static void UpdateTooltipPosition(Control control, Point pointer)
+    {
+        var width = control.Bounds.Width;
+        var height = control.Bounds.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        const double cursorGap = 12;
+        var x = Math.Clamp(pointer.X, 0, width);
+        var y = Math.Clamp(pointer.Y, 0, height);
+        var alignRight = x > width * 0.5;
+
+        AtomToolTip.SetPlacement(control, alignRight ? PlacementMode.TopEdgeAlignedRight : PlacementMode.TopEdgeAlignedLeft);
+        AtomToolTip.SetHorizontalOffset(control, alignRight ? x - width - cursorGap : x + cursorGap);
+        AtomToolTip.SetVerticalOffset(control, y);
     }
 
     internal sealed record AccentStyleSet(IBrush Brush, IPen LinePen, IPen CrosshairPen, IBrush AreaBrush);

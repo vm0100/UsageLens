@@ -29,9 +29,18 @@ public sealed record ConversationLedgerHeader(
         : null;
 }
 
-internal sealed record LedgerSyncCursor(SourceFileSignature Signature, string Title, bool HasBreakdown);
+internal sealed record LedgerSyncCursor(
+    SourceFileSignature Signature,
+    string Title,
+    bool HasBreakdown,
+    int SyncedStepCount,
+    long SyncedTotalTokens,
+    int SafeCompletedStepIndex);
 
-internal sealed record LedgerConversationEntry(SourceFileSignature Signature, ConversationUsageRecord Record);
+internal sealed record LedgerConversationEntry(
+    SourceFileSignature Signature,
+    ConversationUsageRecord Record,
+    int SkipStepsUpToIndex);
 
 /// <summary>
 /// UsageLens 独立计量账本（~/Library/Application Support/UsageLens/ledger.db）。
@@ -81,10 +90,18 @@ public sealed class UsageLedgerStore
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT conversation_id, title,
-                   source_main_len, source_main_ticks, source_wal_len, source_wal_ticks,
-                   bd_est IS NOT NULL
-            FROM conversations
+            SELECT c.conversation_id, c.title,
+                   c.source_main_len, c.source_main_ticks, c.source_wal_len, c.source_wal_ticks,
+                   c.bd_est IS NOT NULL,
+                   COUNT(s.step_index),
+                   COALESCE(SUM(s.input_tokens + s.cache_read_tokens + s.output_tokens), 0),
+                   COALESCE(
+                       MIN(CASE WHEN s.is_complete = 0 OR s.model_key = 'unknown' THEN s.step_index END) - 1,
+                       MAX(s.step_index),
+                       -1)
+            FROM conversations c
+            LEFT JOIN model_steps s ON s.conversation_id = c.conversation_id
+            GROUP BY c.conversation_id
             """;
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
@@ -95,7 +112,13 @@ public sealed class UsageLedgerStore
                 reader.GetInt64(3),
                 reader.GetInt64(4),
                 reader.GetInt64(5));
-            map[id] = new LedgerSyncCursor(sig, reader.GetString(1), reader.GetInt32(6) != 0);
+            map[id] = new LedgerSyncCursor(
+                sig,
+                reader.GetString(1),
+                reader.GetInt32(6) != 0,
+                reader.GetInt32(7),
+                reader.GetInt64(8),
+                reader.GetInt32(9));
         }
 
         return map;
@@ -280,6 +303,11 @@ public sealed class UsageLedgerStore
             for (var j = 0; j < rec.Steps.Count; j++)
             {
                 var st = rec.Steps[j];
+                if (st.StepIndex <= entry.SkipStepsUpToIndex)
+                {
+                    continue;
+                }
+
                 sCid.Value = rec.ConversationId;
                 sIdx.Value = st.StepIndex;
                 sTidx.Value = st.TurnIndex;

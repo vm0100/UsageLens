@@ -13,14 +13,14 @@
              IsTitleVisible="False"
              LogoVisibility="Never"
              TransparencyLevelHint="AcrylicBlur, Blur, Transparent"
-             Background="{StaticResource AumCanvasTint}">
+             Background="{atom:SharedTokenResource ColorBgLayout}">
     <atom:Window.LeftAddOn>
-        <ListBox Classes="m3-seg"
-                 SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
-                 VerticalAlignment="Center">
-            <ListBoxItem Content="用量统计" />
-            <ListBoxItem Content="调用明细" />
-        </ListBox>
+        <atom:Segmented SizeType="Middle"
+                        SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                        VerticalAlignment="Center">
+            <atom:SegmentedItem Content="用量统计" />
+            <atom:SegmentedItem Content="调用明细" />
+        </atom:Segmented>
     </atom:Window.LeftAddOn>
 
     <rxui:RoutedViewHost Router="{Binding Screen.Router}" />
