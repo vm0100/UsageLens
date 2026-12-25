@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UsageLens.Core/UsageLens.Core.csproj" />
+    <Project Path="src/UsageLens.Desktop/UsageLens.Desktop.csproj" />
+    <Project Path="src/UsageLens.Desktop.MacOS/UsageLens.Desktop.MacOS.csproj" />
+    <Project Path="src/UsageLens.Desktop.Windows/UsageLens.Desktop.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UsageLens.Tests/UsageLens.Tests.csproj" />
+  </Folder>
+</Solution>

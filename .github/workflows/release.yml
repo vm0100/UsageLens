@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build & Test
+        run: |
+          dotnet build UsageLens.slnx -c Release
+          dotnet test UsageLens.slnx -c Release --no-build --verbosity normal
+
+  build-macos:
+    needs: test
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish macOS arm64 NativeAOT
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          VERSION_CORE="${VERSION%%-*}"
+          dotnet publish src/UsageLens.Desktop.MacOS/UsageLens.Desktop.MacOS.csproj \
+            -r osx-arm64 \
+            -c Release \
+            -p:Version="${VERSION}" \
+            -p:VersionPrefix="${VERSION_CORE}"
+
+          APP_PATH="src/UsageLens.Desktop.MacOS/bin/Release/net10.0/osx-arm64/publish/UsageLens.app"
+          codesign --verify --deep --strict "${APP_PATH}"
+
+          mkdir -p dmg-staging dist
+          cp -R "${APP_PATH}" dmg-staging/
+          ln -s /Applications dmg-staging/Applications
+          hdiutil create \
+            -volname "UsageLens" \
+            -srcfolder dmg-staging \
+            -ov \
+            -format UDZO \
+            "dist/UsageLens-${TAG}-macos-arm64.dmg"
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish Windows x64 NativeAOT
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:TAG.TrimStart('v')
+          $versionCore = ($version -split '-')[0]
+
+          dotnet publish src/UsageLens.Desktop.Windows/UsageLens.Desktop.Windows.csproj `
+            -r win-x64 `
+            -c Release `
+            -p:Version=$version `
+            -p:VersionPrefix=$versionCore
+
+          $pubDir = "src/UsageLens.Desktop.Windows/bin/Release/net10.0/win-x64/publish"
+          $stageDir = "staging/UsageLens"
+          New-Item -ItemType Directory -Force -Path $stageDir, "dist" | Out-Null
+
+          Get-ChildItem -Path $pubDir -File |
+            Where-Object { $_.Extension -notin ".pdb", ".xml", ".dbg" } |
+            Copy-Item -Destination $stageDir
+
+          if (-not (Test-Path "$stageDir/UsageLens.exe")) {
+            throw "UsageLens.exe not found in publish output."
+          }
+
+          Compress-Archive `
+            -Path $stageDir `
+            -DestinationPath "dist/UsageLens-$($env:TAG)-win-x64.zip" `
+            -CompressionLevel Optimal `
+            -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum *.dmg *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          ## 安装说明
+
+          - **macOS (Apple Silicon / arm64)**：下载 `UsageLens-*-macos-arm64.dmg`，拖入「应用程序」文件夹即可使用。如首次打开提示“无法验证开发者”（本地自签名），在终端执行：
+            ```zsh
+            xattr -cr /Applications/UsageLens.app
+            ```
+          - **Windows (x64)**：下载 `UsageLens-*-win-x64.zip`，解压后直接运行 `UsageLens.exe`。
+
+          ## 校验值（SHA256）
+
+          ```text
+          EOF
+          cat release-assets/SHA256SUMS.txt >> release-notes.md
+          echo '```' >> release-notes.md
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file release-notes.md
+          else
+            gh release create "${TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "UsageLens ${TAG}" \
+              --notes-file release-notes.md
+          fi

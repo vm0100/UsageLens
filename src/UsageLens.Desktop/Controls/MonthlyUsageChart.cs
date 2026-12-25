@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using UsageLens.Core.Formatting;
+using UsageLens.Core.Models;
+
+namespace UsageLens.Desktop.Controls;
+
+/// <summary>
+/// 复刻 antigravity-usage-monitor 的 12 个月垂直堆叠柱状图：
+/// 空月圆点占位 + 有数据月多模型配色堆叠柱 + 顶部调用次数 + 底部 Token 总量 + 当月蓝色胶囊高亮。
+/// </summary>
+public sealed class MonthlyUsageChart : Control
+{
+    public static readonly StyledProperty<IReadOnlyList<MonthlyUsageBucket>?> BucketsProperty =
+        AvaloniaProperty.Register<MonthlyUsageChart, IReadOnlyList<MonthlyUsageBucket>?>(nameof(Buckets));
+
+    private static readonly IBrush AxisTextBrush = new SolidColorBrush(Color.FromRgb(100, 108, 120));
+    private static readonly IBrush SubValueBrush = new SolidColorBrush(Color.FromRgb(118, 126, 138));
+    private static readonly IBrush CurrentMonthPillBg = new SolidColorBrush(Color.FromArgb(30, 37, 99, 235));
+    private static readonly IBrush CurrentMonthText = new SolidColorBrush(Color.Parse("#2563EB"));
+    private static readonly IBrush EmptyDotBrush = new SolidColorBrush(Color.FromRgb(190, 196, 206));
+    private static readonly IBrush HoverColumnBg = new SolidColorBrush(Color.FromArgb(14, 37, 99, 235));
+
+    private int _hoveredIndex = -1;
+
+    static MonthlyUsageChart()
+    {
+        AffectsRender<MonthlyUsageChart>(BucketsProperty);
+    }
+
+    public IReadOnlyList<MonthlyUsageBucket>? Buckets
+    {
+        get => GetValue(BucketsProperty);
+        set => SetValue(BucketsProperty, value);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var buckets = Buckets;
+        if (buckets is null || buckets.Count == 0)
+        {
+            UpdateHover(-1);
+            return;
+        }
+
+        const double padX = 8;
+        var plotW = Math.Max(1, Bounds.Width - padX * 2);
+        var x = e.GetPosition(this).X - padX;
+        if (x < 0 || x > plotW)
+        {
+            UpdateHover(-1);
+            return;
+        }
+
+        var idx = Math.Clamp((int)(x / (plotW / buckets.Count)), 0, buckets.Count - 1);
+        UpdateHover(idx);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        UpdateHover(-1);
+    }
+
+    private void UpdateHover(int nextIndex)
+    {
+        if (_hoveredIndex == nextIndex)
+        {
+            return;
+        }
+
+        _hoveredIndex = nextIndex;
+        var buckets = Buckets;
+        if (_hoveredIndex >= 0 && buckets is not null && _hoveredIndex < buckets.Count)
+        {
+            var b = buckets[_hoveredIndex];
+            if (b.CallCount == 0)
+            {
+                ToolTip.SetTip(this, $"{b.Year} 年 {b.Month} 月 · 暂无数据");
+            }
+            else
+            {
+                var sb = new StringBuilder();
+                sb.Append(CultureInfo.InvariantCulture, $"{b.Year} 年 {b.Month} 月\n");
+                sb.Append(CultureInfo.InvariantCulture, $"总 Token: {UsageFormatters.FormatTokens(b.TotalTokens)}（{b.CallCount:N0} 次 · {b.ConversationCount} 会话）\n");
+                sb.Append(CultureInfo.InvariantCulture, $"缓存比: {UsageFormatters.FormatPercent(b.CacheHitPercent)} · 均速: {UsageFormatters.FormatSpeed(b.AvgTokPerSec)}");
+                if (b.TopModels.Count > 0)
+                {
+                    var shown = Math.Min(5, b.TopModels.Count);
+                    for (var i = 0; i < shown; i++)
+                    {
+                        var m = b.TopModels[i];
+                        var pct = b.TotalTokens > 0 ? (double)m.TotalTokens / b.TotalTokens * 100.0 : 0;
+                        sb.Append(CultureInfo.InvariantCulture, $"\n· {m.DisplayName}: {UsageFormatters.FormatTokens(m.TotalTokens)} ({pct:F1}%)");
+                    }
+                }
+                ToolTip.SetTip(this, sb.ToString());
+            }
+        }
+        else
+        {
+            ToolTip.SetTip(this, null);
+        }
+
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        var bounds = Bounds;
+        if (bounds.Width <= 80 || bounds.Height <= 70)
+        {
+            return;
+        }
+
+        var buckets = Buckets;
+        if (buckets is null || buckets.Count == 0)
+        {
+            return;
+        }
+
+        var typeface = ChartTheme.UiTypeface;
+        var boldTypeface = ChartTheme.BoldTypeface;
+        var monoTypeface = ChartTheme.MonoTypeface;
+
+        const double padX = 8;
+        const double topPad = 20;
+        const double bottomPad = 38;
+        var plotW = bounds.Width - padX * 2;
+        var plotH = Math.Max(24, bounds.Height - topPad - bottomPad);
+        var baseY = topPad + plotH;
+
+        var maxTokens = Math.Max(1L, buckets.Max(static b => b.TotalTokens));
+        var now = DateTime.Now;
+        var slotW = plotW / buckets.Count;
+        var barW = Math.Clamp(slotW * 0.42, 12, 22);
+
+        for (var i = 0; i < buckets.Count; i++)
+        {
+            var b = buckets[i];
+            var slotX = padX + i * slotW;
+            var centerX = slotX + slotW / 2.0;
+            var barX = centerX - barW / 2.0;
+            var isHovered = i == _hoveredIndex;
+            var isCurrentMonth = b.Year == now.Year && b.Month == now.Month;
+
+            if (isHovered)
+            {
+                context.FillRectangle(HoverColumnBg, new Rect(slotX + 1, 2, slotW - 2, bounds.Height - 4), 8f);
+            }
+
+            if (b.TotalTokens > 0)
+            {
+                var totalH = Math.Max(6.0, (double)b.TotalTokens / maxTokens * plotH);
+                var barTop = baseY - totalH;
+
+                using (context.PushClip(new RoundedRect(new Rect(barX, barTop, barW, totalH), 3.5)))
+                {
+                    var cursorY = baseY;
+                    foreach (var slice in b.TopModels)
+                    {
+                        if (slice.TotalTokens <= 0)
+                        {
+                            continue;
+                        }
+
+                        var segH = Math.Max(1.5, (double)slice.TotalTokens / b.TotalTokens * totalH);
+                        context.FillRectangle(ChartTheme.GetBrush(slice.ColorHex), new Rect(barX, cursorY - segH, barW, segH + 0.5));
+                        cursorY -= segH;
+                    }
+                }
+
+                // 顶部调用次数微标
+                var topLabel = new FormattedText(
+                    $"{b.CallCount}次",
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    monoTypeface,
+                    9.5,
+                    SubValueBrush);
+                context.DrawText(topLabel, new Point(centerX - topLabel.Width / 2, Math.Max(2, barTop - topLabel.Height - 3)));
+            }
+            else
+            {
+                // 空月居中微圆点（与原版一致）
+                context.DrawEllipse(EmptyDotBrush, null, new Point(centerX, baseY - 3), 1.6, 1.6);
+            }
+
+            // 月份标签（当月带蓝色胶囊底）
+            var monthText = new FormattedText(
+                b.Label,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                isCurrentMonth ? boldTypeface : typeface,
+                10.5,
+                isCurrentMonth ? CurrentMonthText : AxisTextBrush);
+
+            var labelY = baseY + 6;
+            if (isCurrentMonth)
+            {
+                var pillW = monthText.Width + 10;
+                var pillH = monthText.Height + 3;
+                context.FillRectangle(CurrentMonthPillBg, new Rect(centerX - pillW / 2, labelY - 1.5, pillW, pillH), 5f);
+            }
+            context.DrawText(monthText, new Point(centerX - monthText.Width / 2, labelY));
+
+            // 底部 Token 总量（有数据的月份显示）
+            if (b.TotalTokens > 0)
+            {
+                var tokText = new FormattedText(
+                    UsageFormatters.FormatTokensCompact(b.TotalTokens),
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    monoTypeface,
+                    9.5,
+                    SubValueBrush);
+                context.DrawText(tokText, new Point(centerX - tokText.Width / 2, labelY + monthText.Height + 3));
+            }
+        }
+    }
+}

@@ -1,0 +1,27 @@
+<atom:Window x:Class="UsageLens.Desktop.Shell.MainWindow"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:atom="https://atomui.net"
+             xmlns:rxui="http://reactiveui.net"
+             xmlns:shell="using:UsageLens.Desktop.Shell"
+             x:DataType="shell:MainWindowViewModel"
+             Title="UsageLens"
+             Width="1320"
+             Height="820"
+             MinWidth="1040"
+             MinHeight="720"
+             IsTitleVisible="False"
+             LogoVisibility="Never"
+             TransparencyLevelHint="AcrylicBlur, Blur, Transparent"
+             Background="{StaticResource AumCanvasTint}">
+    <atom:Window.LeftAddOn>
+        <ListBox Classes="m3-seg"
+                 SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                 VerticalAlignment="Center">
+            <ListBoxItem Content="用量统计" />
+            <ListBoxItem Content="调用明细" />
+        </ListBox>
+    </atom:Window.LeftAddOn>
+
+    <rxui:RoutedViewHost Router="{Binding Screen.Router}" />
+</atom:Window>

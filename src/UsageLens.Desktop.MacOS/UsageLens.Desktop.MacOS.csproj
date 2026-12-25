@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>UsageLens</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <NuGetAudit>false</NuGetAudit>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <IlcTrimMetadata>true</IlcTrimMetadata>
+    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
+    <StackTraceSupport>false</StackTraceSupport>
+    <StripSymbols>true</StripSymbols>
+    <UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebuggerSupport>false</DebuggerSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UsageLens.Desktop\UsageLens.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Native" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <LinkerArg Include="-L/opt/homebrew/lib" Condition="Exists('/opt/homebrew/lib/libbrotlienc.dylib')" />
+    <LinkerArg Include="-L/opt/homebrew/opt/openssl@3/lib" Condition="Exists('/opt/homebrew/opt/openssl@3/lib/libssl.dylib')" />
+    <LinkerArg Include="-L/usr/local/lib" Condition="Exists('/usr/local/lib/libbrotlienc.dylib')" />
+    <LinkerArg Include="-L/usr/local/opt/openssl@3/lib" Condition="Exists('/usr/local/opt/openssl@3/lib/libssl.dylib')" />
+  </ItemGroup>
+
+  <Target Name="CleanExistingMacAppBundleBeforePublish"
+          BeforeTargets="PrepareForPublish;Publish;CopyNativeBinary"
+          Condition="'$(RuntimeIdentifier)' == 'osx-arm64' or '$(RuntimeIdentifier)' == 'osx-x64'">
+    <RemoveDir Directories="$(PublishDir)UsageLens.app" Condition="Exists('$(PublishDir)UsageLens.app')" />
+  </Target>
+
+  <Target Name="BundleAndSignMacApp"
+          AfterTargets="CopyNativeBinary;_CopyAotSymbols"
+          Condition="'$(RuntimeIdentifier)' == 'osx-arm64' or '$(RuntimeIdentifier)' == 'osx-x64'">
+    <PropertyGroup>
+      <AppBundleDir>$(PublishDir)UsageLens.app</AppBundleDir>
+      <AppContentsDir>$(AppBundleDir)/Contents</AppContentsDir>
+      <AppMacOSDir>$(AppContentsDir)/MacOS</AppMacOSDir>
+      <AppResourcesDir>$(AppContentsDir)/Resources</AppResourcesDir>
+      <AppIconIcns>$(MSBuildProjectDirectory)/../UsageLens.Desktop/Assets/AppIcon.icns</AppIconIcns>
+      <MacThinArch Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">arm64</MacThinArch>
+      <MacThinArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64</MacThinArch>
+    </PropertyGroup>
+    <ItemGroup>
+      <PublishedDylibs Include="$(PublishDir)*.dylib" />
+    </ItemGroup>
+    <RemoveDir Directories="$(AppBundleDir)" Condition="Exists('$(AppBundleDir)')" />
+    <MakeDir Directories="$(AppMacOSDir);$(AppResourcesDir)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/Info.plist" DestinationFiles="$(AppContentsDir)/Info.plist" />
+    <Exec Condition="'$(Version)' != ''" Command="/usr/libexec/PlistBuddy -c &quot;Set :CFBundleShortVersionString $(Version)&quot; -c &quot;Set :CFBundleVersion $(VersionPrefix)&quot; &quot;$(AppContentsDir)/Info.plist&quot;" />
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName)" DestinationFiles="$(AppMacOSDir)/UsageLens" />
+    <Copy SourceFiles="@(PublishedDylibs)" DestinationFolder="$(AppMacOSDir)" />
+    <Copy SourceFiles="$(AppIconIcns)" DestinationFiles="$(AppResourcesDir)/AppIcon.icns" Condition="Exists('$(AppIconIcns)')" />
+    <Exec Command="for dylib in &quot;$(AppMacOSDir)&quot;/*.dylib; do [ -f &quot;$dylib&quot; ] || continue; if /usr/bin/lipo -archs &quot;$dylib&quot; | /usr/bin/grep -q ' '; then /usr/bin/lipo -thin $(MacThinArch) &quot;$dylib&quot; -output &quot;$dylib.thin&quot; &amp;&amp; /bin/mv &quot;$dylib.thin&quot; &quot;$dylib&quot;; fi; /usr/bin/strip -no_code_signature_warning -x &quot;$dylib&quot;; done" />
+    <Exec Command="/usr/bin/strip -no_code_signature_warning -x &quot;$(AppMacOSDir)/UsageLens&quot;" />
+    <Exec Command="/bin/chmod +x &quot;$(AppMacOSDir)/UsageLens&quot;" />
+    <Exec Command="/usr/bin/codesign --force --deep --sign - --identifier &quot;com.wei.usagelens&quot; &quot;$(AppBundleDir)&quot;" />
+  </Target>
+</Project>

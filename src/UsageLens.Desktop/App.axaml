@@ -1,0 +1,365 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:atom="https://atomui.net"
+             x:Class="UsageLens.Desktop.App"
+             Name="UsageLens"
+             RequestedThemeVariant="Light">
+    <Application.Resources>
+        <FontFamily x:Key="FontFamilyMono">SF Mono, Menlo, Monaco, Consolas, PingFang SC</FontFamily>
+
+        <!-- Google Material Design 3 柔和色板 × 半透明表面令牌 -->
+        <SolidColorBrush x:Key="GlassWindowTint" Color="#D8F4F7FC" />
+        <SolidColorBrush x:Key="GlassPopoverTint" Color="#ECF8FAFD" />
+        <SolidColorBrush x:Key="GlassSurfaceCard" Color="#EBFFFFFF" />
+        <SolidColorBrush x:Key="GlassSurfaceElevated" Color="#F4FFFFFF" />
+        <SolidColorBrush x:Key="GlassSurfaceSubtle" Color="#88EEF3FA" />
+        <SolidColorBrush x:Key="GlassBorderBrush" Color="#261A73E8" />
+        <SolidColorBrush x:Key="GlassBorderSubtle" Color="#1A000000" />
+        <SolidColorBrush x:Key="HairlineDivider" Color="#14000000" />
+
+        <SolidColorBrush x:Key="GoogleBlue" Color="#1A73E8" />
+        <SolidColorBrush x:Key="GoogleBlueSoft" Color="#181A73E8" />
+        <SolidColorBrush x:Key="GoogleGreen" Color="#137333" />
+        <SolidColorBrush x:Key="GoogleAmber" Color="#B06000" />
+        <SolidColorBrush x:Key="GooglePurple" Color="#7627BB" />
+        <SolidColorBrush x:Key="GoogleInkPrimary" Color="#1F1F1F" />
+        <SolidColorBrush x:Key="GoogleInkSecondary" Color="#5F6368" />
+
+        <!-- antigravity-usage-monitor 4 段式与语义色 -->
+        <SolidColorBrush x:Key="AumCanvasTint" Color="#EBF2F4F8" />
+        <SolidColorBrush x:Key="AumCardBg" Color="#FCFFFFFF" />
+        <SolidColorBrush x:Key="AumCardBorder" Color="#140F172A" />
+        <SolidColorBrush x:Key="AumInputBrush" Color="#EC6B15" />
+        <SolidColorBrush x:Key="AumCachedBrush" Color="#2563EB" />
+        <SolidColorBrush x:Key="AumThinkingBrush" Color="#23A05A" />
+        <SolidColorBrush x:Key="AumOutputBrush" Color="#139AB0" />
+        <SolidColorBrush x:Key="AumSharePillBg" Color="#E6F6EC" />
+        <SolidColorBrush x:Key="AumSharePillFg" Color="#15803D" />
+    </Application.Resources>
+
+    <Application.Styles>
+        <!-- 全局 ToolTip 样式（AtomUI 未内置 Avalonia 原生 ToolTip 模板，需显式定义底板与紧凑字号） -->
+        <Style Selector="ToolTip">
+            <Setter Property="Background" Value="#FCFFFFFF" />
+            <Setter Property="BorderBrush" Value="#D8E0EC" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Foreground" Value="#1F2937" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="MaxWidth" Value="320" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}"
+                            Margin="6"
+                            BoxShadow="0 6 18 0 #260F172A">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          TextElement.FontSize="11"
+                                          TextElement.Foreground="#1F2937" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ToolTip TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="LineHeight" Value="17" />
+            <Setter Property="Foreground" Value="#1F2937" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style Selector="Border.aum-card">
+            <Setter Property="Background" Value="{StaticResource AumCardBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AumCardBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="16,14" />
+        </Style>
+
+        <!-- 无边框圆角行点击按钮（用于排行行与轮次头部展开/折叠，避免默认按钮生硬外框） -->
+        <Style Selector="Button.aum-row-btn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,7" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_RowBg"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.aum-row-btn:pointerover">
+            <Setter Property="Background" Value="#070F172A" />
+        </Style>
+        <Style Selector="Button.aum-row-btn:pressed">
+            <Setter Property="Background" Value="#0F0F172A" />
+        </Style>
+
+        <!-- 紧凑胶囊操作按钮（替代厚边框大号默认按钮） -->
+        <Style Selector="Button.aum-chip-btn">
+            <Setter Property="Background" Value="#0C0F172A" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="#374151" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_ChipBg"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.aum-chip-btn:pointerover">
+            <Setter Property="Background" Value="#160F172A" />
+            <Setter Property="Foreground" Value="#111827" />
+        </Style>
+        <Style Selector="Button.aum-chip-btn:pressed">
+            <Setter Property="Background" Value="#200F172A" />
+        </Style>
+
+        <!-- 左侧虚拟滚动会话列表（显式 ControlTemplate + VirtualizingStackPanel） -->
+        <Style Selector="ListBox.aum-session-list">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ScrollViewer Name="PART_ScrollViewer"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter Name="PART_ItemsPresenter"
+                                            ItemsPanel="{TemplateBinding ItemsPanel}" />
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.aum-session-list ListBoxItem">
+            <Setter Property="Padding" Value="10,9" />
+            <Setter Property="Margin" Value="0,0,2,4" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_SessionBg"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.aum-session-list ListBoxItem:pointerover">
+            <Setter Property="Background" Value="#080F172A" />
+            <Setter Property="BorderBrush" Value="#100F172A" />
+        </Style>
+        <Style Selector="ListBox.aum-session-list ListBoxItem:selected">
+            <Setter Property="Background" Value="#122563EB" />
+            <Setter Property="BorderBrush" Value="#322563EB" />
+        </Style>
+
+        <!-- 右侧虚拟滚动轮次时间线列表（纯承载容器，无选中高亮干扰） -->
+        <Style Selector="ListBox.aum-turn-list">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ScrollViewer Name="PART_ScrollViewer"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <ItemsPresenter Name="PART_ItemsPresenter"
+                                        ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    </ScrollViewer>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.aum-turn-list ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,4,10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ContentPresenter Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <!-- 精致分段切换胶囊（替代笨重默认灰块） -->
+        <Style Selector="ListBox.m3-seg">
+            <Setter Property="Background" Value="#100F172A" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.m3-seg ListBoxItem">
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{StaticResource GoogleInkSecondary}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_Thumb"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.m3-seg ListBoxItem:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource GoogleInkPrimary}" />
+        </Style>
+        <Style Selector="ListBox.m3-seg ListBoxItem:selected">
+            <Setter Property="Background" Value="#FFFFFFFF" />
+            <Setter Property="Foreground" Value="{StaticResource GoogleBlue}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="ListBox.m3-seg ListBoxItem:selected /template/ Border#PART_Thumb">
+            <Setter Property="BoxShadow" Value="0 1 3 0 #1A000000" />
+        </Style>
+
+        <!-- 悬浮窗紧凑版分段切换 -->
+        <Style Selector="ListBox.m3-seg-sm">
+            <Setter Property="Background" Value="#100F172A" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="2" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.m3-seg-sm ListBoxItem">
+            <Setter Property="Padding" Value="8,2.5" />
+            <Setter Property="MinHeight" Value="21" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{StaticResource GoogleInkSecondary}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_Thumb"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.m3-seg-sm ListBoxItem:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource GoogleInkPrimary}" />
+        </Style>
+        <Style Selector="ListBox.m3-seg-sm ListBoxItem:selected">
+            <Setter Property="Background" Value="#FFFFFFFF" />
+            <Setter Property="Foreground" Value="{StaticResource GoogleBlue}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="ListBox.m3-seg-sm ListBoxItem:selected /template/ Border#PART_Thumb">
+            <Setter Property="BoxShadow" Value="0 1 2 0 #18000000" />
+        </Style>
+    </Application.Styles>
+</Application>

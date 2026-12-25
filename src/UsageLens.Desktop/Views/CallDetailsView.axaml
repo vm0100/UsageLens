@@ -1,0 +1,565 @@
+<rxui:ReactiveUserControl x:TypeArguments="vm:CallDetailsViewModel"
+                          x:Class="UsageLens.Desktop.Views.CallDetailsView"
+                          xmlns="https://github.com/avaloniaui"
+                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                          xmlns:atom="https://atomui.net"
+                          xmlns:rxui="http://reactiveui.net"
+                          xmlns:controls="using:UsageLens.Desktop.Controls"
+                          xmlns:vm="using:UsageLens.Desktop.ViewModels"
+                          x:DataType="vm:CallDetailsViewModel"
+                          Background="Transparent">
+    <Grid RowDefinitions="Auto,*" Margin="18,12,18,16" RowSpacing="12">
+        <!-- 顶栏：按会话 / 总汇总 + 时间范围 + 搜索 -->
+        <DockPanel Grid.Row="0" LastChildFill="False">
+            <ListBox DockPanel.Dock="Left"
+                     Classes="m3-seg"
+                     SelectedIndex="{Binding ViewModeIndex, Mode=TwoWay}"
+                     VerticalAlignment="Center">
+                <ListBoxItem Content="按会话" />
+                <ListBoxItem Content="总汇总" />
+            </ListBox>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <ListBox Classes="m3-seg-sm"
+                         SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
+                         VerticalAlignment="Center">
+                    <ListBoxItem Content="今天" />
+                    <ListBoxItem Content="7天" />
+                    <ListBoxItem Content="30天" />
+                    <ListBoxItem Content="全部" />
+                </ListBox>
+                <atom:LineEdit Width="220"
+                               SizeType="Small"
+                               IsAllowClear="True"
+                               PlaceholderText="搜索会话 / 工作区 / 模型"
+                               Text="{Binding SearchText, Mode=TwoWay}" />
+            </StackPanel>
+        </DockPanel>
+
+        <Panel Grid.Row="1">
+            <!-- 模式 1：宽屏主从「按会话查看」—— 左：会话列表 | 右：每轮对话 Agent 完整执行时间线 -->
+            <Grid IsVisible="{Binding IsSessionModeVisible}"
+                  ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.27*" MinWidth="290" MaxWidth="420" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!-- 左侧会话列表（虚拟滚动 + 显式模板） -->
+                <Border Grid.Column="0" Classes="aum-card" Padding="8">
+                    <ListBox Classes="aum-session-list"
+                             ItemsSource="{Binding Conversations}"
+                             SelectedItem="{Binding SelectedConversation, Mode=TwoWay}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ConversationListItemVm">
+                                <StackPanel Spacing="5">
+                                    <TextBlock Text="{Binding Title}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                               MaxLines="2"
+                                               TextWrapping="Wrap"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding WorkspaceName}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding TimeText}"
+                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                   HorizontalAlignment="Right" />
+                                    </Grid>
+                                    <controls:FourSegmentBar Height="3.5"
+                                                             InputTokens="{Binding InputTokens}"
+                                                             CacheReadTokens="{Binding CacheReadTokens}"
+                                                             ThinkingTokens="{Binding ThinkingTokens}"
+                                                             ResponseTokens="{Binding ResponseTokens}"
+                                                             ScaleRatio="{Binding ScaleRatio}" />
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding TotalTokensText}"
+                                                       FontFamily="{StaticResource FontFamilyMono}"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource GoogleInkPrimary}" />
+                                            <Border Background="{StaticResource AumSharePillBg}" CornerRadius="4" Padding="5,1">
+                                                <TextBlock Text="{Binding CacheHitText}"
+                                                           FontFamily="{StaticResource FontFamilyMono}"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource AumSharePillFg}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center">
+                                            <Run Text="{Binding SpeedText}" /><Run Text=" · " /><Run Text="{Binding CallCount}" /><Run Text="次" />
+                                        </TextBlock>
+                                    </DockPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+
+                <!-- 右侧：所选会话的每轮对话执行时间线 -->
+                <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12">
+                    <!-- 会话摘要卡 -->
+                    <Border Grid.Row="0" Classes="aum-card" Padding="15,12">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding SelectedTitle}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding SelectedMetaText}"
+                                               FontFamily="{StaticResource FontFamilyMono}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource GoogleInkSecondary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button Classes="aum-chip-btn"
+                                            Content="{Binding TurnOrderButtonText}"
+                                            Command="{Binding ToggleTurnOrderCommand}" />
+                                    <Button Classes="aum-chip-btn"
+                                            Content="全展开"
+                                            Command="{Binding ExpandAllTurnsCommand}" />
+                                    <Button Classes="aum-chip-btn"
+                                            Content="全收起"
+                                            Command="{Binding CollapseAllTurnsCommand}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="12" IsVisible="{Binding HasSelectedConversation}">
+                                <StackPanel Grid.Column="0" Spacing="1">
+                                    <TextBlock Text="总 Token" FontSize="11" Foreground="{StaticResource GoogleInkSecondary}" />
+                                    <TextBlock Text="{Binding SelectedTotalTokensText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource GoogleInkPrimary}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="1">
+                                    <TextBlock Text="缓存命中率" FontSize="11" Foreground="{StaticResource GoogleInkSecondary}" />
+                                    <TextBlock Text="{Binding SelectedCacheHitText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource AumSharePillFg}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                    <TextBlock Text="平均速度" FontSize="11" Foreground="{StaticResource GoogleInkSecondary}" />
+                                    <TextBlock Text="{Binding SelectedAvgSpeedText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource AumOutputBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" Spacing="1">
+                                    <TextBlock Text="首字延迟" FontSize="11" Foreground="{StaticResource GoogleInkSecondary}" />
+                                    <TextBlock Text="{Binding SelectedAvgTtftText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource GoogleInkPrimary}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Spacing="1">
+                                    <TextBlock Text="峰值上下文" FontSize="11" Foreground="{StaticResource GoogleInkSecondary}" />
+                                    <TextBlock Text="{Binding SelectedPeakContextText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource GooglePurple}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <controls:FourSegmentBar Height="4"
+                                                     IsVisible="{Binding HasSelectedConversation}"
+                                                     InputTokens="{Binding SelectedInputTokens}"
+                                                     CacheReadTokens="{Binding SelectedCacheTokens}"
+                                                     ThinkingTokens="{Binding SelectedThinkingTokens}"
+                                                     ResponseTokens="{Binding SelectedResponseTokens}"
+                                                     ScaleRatio="1.0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 每轮对话卡片列表（虚拟滚动 + 延迟展开渲染） -->
+                    <ListBox Grid.Row="1"
+                             Classes="aum-turn-list"
+                             ItemsSource="{Binding Turns}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TurnTraceItemVm">
+                                <Border Classes="aum-card" Padding="10,8">
+                                    <StackPanel Spacing="8">
+                                        <!-- 轮次头部（提问即标题，单行省略，点击展开详情明细） -->
+                                        <Button Classes="aum-row-btn"
+                                                Padding="6,5"
+                                                Command="{Binding ToggleExpandCommand}">
+                                            <StackPanel Spacing="6">
+                                                <Grid ColumnDefinitions="*,64,54,78,56,68" ColumnSpacing="6">
+                                                    <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding ExpandChevron}"
+                                                                   FontSize="10"
+                                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Grid.Column="1"
+                                                                Background="#182563EB"
+                                                                CornerRadius="6"
+                                                                Padding="7,2"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding TurnBadge}"
+                                                                       FontFamily="{StaticResource FontFamilyMono}"
+                                                                       FontSize="11"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource AumCachedBrush}" />
+                                                        </Border>
+                                                        <TextBlock Grid.Column="2"
+                                                                   Text="{Binding PromptTitle}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="Medium"
+                                                                   Foreground="{StaticResource GoogleInkPrimary}"
+                                                                   MaxLines="1"
+                                                                   TextWrapping="NoWrap"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"
+                                                                   ToolTip.Tip="{Binding UserPrompt}" />
+                                                    </Grid>
+
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding TotalTokensText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                                               HorizontalAlignment="Right"
+                                                               VerticalAlignment="Center" />
+                                                    <Border Grid.Column="2"
+                                                            Background="{StaticResource AumSharePillBg}"
+                                                            CornerRadius="5"
+                                                            Padding="5,1"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding CacheHitText}"
+                                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource AumSharePillFg}" />
+                                                    </Border>
+                                                    <TextBlock Grid.Column="3"
+                                                               Text="{Binding SpeedText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="11"
+                                                               Foreground="{StaticResource AumOutputBrush}"
+                                                               HorizontalAlignment="Right"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="4"
+                                                               Text="{Binding TtftText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="11"
+                                                               Foreground="{StaticResource GoogleInkSecondary}"
+                                                               HorizontalAlignment="Right"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="5"
+                                                               Text="{Binding DurationText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="11"
+                                                               Foreground="{StaticResource GoogleInkSecondary}"
+                                                               HorizontalAlignment="Right"
+                                                               VerticalAlignment="Center" />
+                                                </Grid>
+
+                                                <controls:FourSegmentBar Height="3.5"
+                                                                         InputTokens="{Binding InputTokens}"
+                                                                         CacheReadTokens="{Binding CacheReadTokens}"
+                                                                         ThinkingTokens="{Binding ThinkingTokens}"
+                                                                         ResponseTokens="{Binding ResponseTokens}"
+                                                                         ScaleRatio="{Binding ScaleRatio}" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <!-- 本轮详情与 Agent 执行时间线（仅展开时延迟构建） -->
+                                        <Border IsVisible="{Binding IsExpanded}"
+                                                BorderBrush="{StaticResource HairlineDivider}"
+                                                BorderThickness="2,0,0,0"
+                                                Margin="10,0,4,2"
+                                                Padding="12,2,0,2">
+                                            <StackPanel Spacing="7">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{Binding DetailMetaText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="10.5"
+                                                               Foreground="{StaticResource GoogleInkSecondary}" />
+                                                    <TextBlock Text="{Binding UserPrompt}"
+                                                               IsVisible="{Binding HasExpandedPrompt}"
+                                                               FontSize="12"
+                                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                                               TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <ItemsControl ItemsSource="{Binding VisibleEvents}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Spacing="7" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:AgentEventItemVm">
+                                                        <Border Background="#060F172A"
+                                                                CornerRadius="9"
+                                                                Padding="10,7">
+                                                            <StackPanel Spacing="4">
+                                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                                    <Border Grid.Column="0"
+                                                                            Background="{Binding KindBadgeBg}"
+                                                                            CornerRadius="5"
+                                                                            Padding="6,1.5"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding KindLabel}"
+                                                                                   FontSize="10.5"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{Binding KindBadgeFg}" />
+                                                                    </Border>
+
+                                                                    <TextBlock Grid.Column="1"
+                                                                               Text="{Binding Title}"
+                                                                               FontSize="12"
+                                                                               FontWeight="Medium"
+                                                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                                                               MaxLines="1"
+                                                                               TextWrapping="NoWrap"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="Center"
+                                                                               ToolTip.Tip="{Binding Title}" />
+
+                                                                    <StackPanel Grid.Column="2"
+                                                                                Orientation="Horizontal"
+                                                                                Spacing="8"
+                                                                                HorizontalAlignment="Right"
+                                                                                VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding ModelText}"
+                                                                                   IsVisible="{Binding HasModel}"
+                                                                                   FontSize="11"
+                                                                                   FontWeight="Medium"
+                                                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                                                   VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding StepBadge}"
+                                                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                                                   FontSize="10.5"
+                                                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                                                   VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding TimeText}"
+                                                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                                                   FontSize="10.5"
+                                                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                                                   VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding DurationText}"
+                                                                                   IsVisible="{Binding HasDuration}"
+                                                                                   FontFamily="{StaticResource FontFamilyMono}"
+                                                                                   FontSize="11"
+                                                                                   Foreground="{StaticResource GoogleInkSecondary}"
+                                                                                   VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </Grid>
+
+                                                                <TextBlock Text="{Binding DetailText}"
+                                                                           IsVisible="{Binding HasDetail}"
+                                                                           FontFamily="{StaticResource FontFamilyMono}"
+                                                                           FontSize="11"
+                                                                           Foreground="{StaticResource GoogleInkSecondary}"
+                                                                           MaxLines="2"
+                                                                           TextWrapping="Wrap"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           ToolTip.Tip="{Binding DetailText}" />
+
+                                                                <!-- LLM 步完整性能与 Token 指标条 -->
+                                                                <WrapPanel IsVisible="{Binding HasModelUsage}" Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding SpeedText}"
+                                                                               IsVisible="{Binding HasSpeed}"
+                                                                               Margin="0,0,12,0"
+                                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                                               FontSize="11"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{StaticResource AumThinkingBrush}" />
+                                                                    <TextBlock Text="{Binding TtftText}"
+                                                                               IsVisible="{Binding HasTtft}"
+                                                                               Margin="0,0,12,0"
+                                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource AumInputBrush}" />
+                                                                    <TextBlock Text="{Binding ContextText}"
+                                                                               IsVisible="{Binding HasContext}"
+                                                                               Margin="0,0,12,0"
+                                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource GooglePurple}" />
+                                                                    <TextBlock Text="{Binding CacheText}"
+                                                                               Margin="0,0,12,0"
+                                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource AumCachedBrush}" />
+                                                                    <TextBlock Text="{Binding TokensText}"
+                                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource GoogleInkSecondary}" />
+                                                                </WrapPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Grid>
+
+            <!-- 模式 2：宽屏「总汇总」—— 上排双图并排（累计走势 + LOESS 趋势拟合），下排双列模型总览（全响应式，无外层滚动条） -->
+            <Grid IsVisible="{Binding IsSummaryModeVisible}" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="1*" MinHeight="220" />
+                    <RowDefinition Height="1.35*" MinHeight="220" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" ColumnDefinitions="*,*" ColumnSpacing="14">
+                    <Border Grid.Column="0" Classes="aum-card" Padding="15,12">
+                        <DockPanel LastChildFill="True">
+                            <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,6">
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="累计走势"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource GoogleInkPrimary}"
+                                           VerticalAlignment="Center" />
+                                <ListBox DockPanel.Dock="Right"
+                                         Classes="m3-seg-sm"
+                                         SelectedIndex="{Binding LineMetricIndex, Mode=TwoWay}"
+                                         VerticalAlignment="Center">
+                                    <ListBoxItem Content="总Token" />
+                                    <ListBoxItem Content="上下文" />
+                                    <ListBoxItem Content="TPS" />
+                                    <ListBoxItem Content="首字" />
+                                </ListBox>
+                            </DockPanel>
+                            <controls:StepMetricLineChart Points="{Binding LineChartPoints}"
+                                                          AccentColorHex="{Binding LineAccentColor}"
+                                                          UnitHint="{Binding LineUnitHint}" />
+                        </DockPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Classes="aum-card" Padding="15,12">
+                        <DockPanel LastChildFill="True">
+                            <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,6">
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="趋势拟合"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource GoogleInkPrimary}"
+                                           VerticalAlignment="Center" />
+                                <ListBox DockPanel.Dock="Right"
+                                         Classes="m3-seg-sm"
+                                         SelectedIndex="{Binding FitMetricIndex, Mode=TwoWay}"
+                                         VerticalAlignment="Center">
+                                    <ListBoxItem Content="TPS" />
+                                    <ListBoxItem Content="首字" />
+                                    <ListBoxItem Content="缓存" />
+                                </ListBox>
+                            </DockPanel>
+                            <controls:TrendFitScatterChart Samples="{Binding FitSamples}"
+                                                           UnitHint="{Binding FitUnitHint}" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 模型总览（宽屏双列网格，内部单层滚动） -->
+                <Border Grid.Row="1" Classes="aum-card" Padding="15,12">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="模型总览"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource GoogleInkPrimary}"
+                                   Margin="0,0,0,10" />
+
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding ModelSummaries}"
+                                          VerticalAlignment="Top">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SessionModelSummaryRowVm">
+                                        <Border Background="#072563EB"
+                                                CornerRadius="10"
+                                                Margin="0,0,10,10"
+                                                Padding="12,10">
+                                            <StackPanel Spacing="6">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Left"
+                                                               Text="{Binding ModelDisplayName}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource GoogleInkPrimary}"
+                                                               VerticalAlignment="Center" />
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <Border Background="{StaticResource AumSharePillBg}" CornerRadius="5" Padding="6,1.5">
+                                                            <TextBlock Text="{Binding ShareText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AumSharePillFg}" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding TotalTokensText}" FontFamily="{StaticResource FontFamilyMono}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource GoogleInkPrimary}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+
+                                                <controls:FourSegmentBar Height="4.5"
+                                                                         InputTokens="{Binding InputTokens}"
+                                                                         CacheReadTokens="{Binding CacheReadTokens}"
+                                                                         ThinkingTokens="{Binding ThinkingTokens}"
+                                                                         ResponseTokens="{Binding ResponseTokens}"
+                                                                         ScaleRatio="{Binding ScaleRatio}" />
+
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="10">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumInputBrush}" VerticalAlignment="Center" />
+                                                            <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
+                                                                <Run Text="输入 " /><Run Text="{Binding InputText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumCachedBrush}" VerticalAlignment="Center" />
+                                                            <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
+                                                                <Run Text="缓存 " /><Run Text="{Binding CacheText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumThinkingBrush}" VerticalAlignment="Center" />
+                                                            <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
+                                                                <Run Text="思考 " /><Run Text="{Binding ThinkingText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Width="5.5" Height="5.5" CornerRadius="3" Background="{StaticResource AumOutputBrush}" VerticalAlignment="Center" />
+                                                            <TextBlock FontSize="11" Foreground="{StaticResource GoogleInkSecondary}">
+                                                                <Run Text="输出 " /><Run Text="{Binding ResponseText}" FontFamily="{StaticResource FontFamilyMono}" FontWeight="Medium" Foreground="{StaticResource GoogleInkPrimary}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                    <TextBlock DockPanel.Dock="Right"
+                                                               Text="{Binding CallsText}"
+                                                               FontFamily="{StaticResource FontFamilyMono}"
+                                                               FontSize="11"
+                                                               Foreground="{StaticResource GoogleInkSecondary}"
+                                                               HorizontalAlignment="Right" />
+                                                </DockPanel>
+
+                                                <TextBlock Text="{Binding FooterMetricsText}"
+                                                           FontFamily="{StaticResource FontFamilyMono}"
+                                                           FontSize="11"
+                                                           Foreground="{StaticResource GoogleInkSecondary}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Panel>
+    </Grid>
+</rxui:ReactiveUserControl>
