@@ -39,7 +39,6 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
     private readonly nint _selCount;
     private readonly nint _selObjectAtIndex;
     private readonly nint _selFrame;
-    private readonly nint _selBounds;
     private readonly nint _selScreen;
     private readonly nint _selVisibleFrame;
 
@@ -70,7 +69,6 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
         _selCount = sel_registerName("count");
         _selObjectAtIndex = sel_registerName("objectAtIndex:");
         _selFrame = sel_registerName("frame");
-        _selBounds = sel_registerName("bounds");
         _selScreen = sel_registerName("screen");
         _selVisibleFrame = sel_registerName("visibleFrame");
 
@@ -319,13 +317,10 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
 
         if (IsRightOrControlClick() && _contextMenu != 0 && _button != 0)
         {
-            var bounds = GetCGRect(_button, _selBounds);
-            objc_msgSend_bool_nint_CGPoint_nint(
-                _contextMenu,
-                sel_registerName("popUpMenuPositioningItem:atLocation:inView:"),
-                0,
-                new CGPoint(0, bounds.Size.Height + 4),
-                _button);
+            // 使用 AppKit 标准状态栏菜单挂载模式，确保菜单紧贴菜单栏下缘展开且不出现误滚动箭头
+            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), _contextMenu);
+            objc_msgSend_void_nint(_button, sel_registerName("performClick:"), 0);
+            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), 0);
             return;
         }
 
@@ -539,10 +534,6 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
 
     [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint objc_msgSend_nint_utf8(nint receiver, nint selector, string arg1);
-
-    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
-    [return: MarshalAs(UnmanagedType.U1)]
-    private static partial bool objc_msgSend_bool_nint_CGPoint_nint(nint receiver, nint selector, nint arg1, CGPoint arg2, nint arg3);
 
     [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static partial CGRect objc_msgSend_CGRect(nint receiver, nint selector);

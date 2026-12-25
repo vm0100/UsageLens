@@ -1,0 +1,75 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UsageLens.Desktop.Windows.WindowsTrayMenuStyles">
+    <Style Selector="MenuFlyoutPresenter">
+        <Setter Property="Background" Value="#FCFFFFFF" />
+        <Setter Property="BorderBrush" Value="#D8E0EC" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="MinWidth" Value="168" />
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <StackPanel Spacing="2" />
+            </ItemsPanelTemplate>
+        </Setter>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}"
+                        Margin="6"
+                        BoxShadow="0 6 18 0 #260F172A">
+                    <ItemsPresenter Name="PART_ItemsPresenter"
+                                    ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter MenuItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="#1F2937" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="PART_LayoutRoot"
+                        Background="{TemplateBinding Background}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_HeaderPresenter"
+                                      Content="{TemplateBinding Header}"
+                                      ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                      VerticalAlignment="Center" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="MenuFlyoutPresenter MenuItem:pointerover">
+        <Setter Property="Background" Value="#0F1A73E8" />
+        <Setter Property="Foreground" Value="#1A73E8" />
+    </Style>
+    <Style Selector="MenuFlyoutPresenter MenuItem:pressed">
+        <Setter Property="Background" Value="#1C1A73E8" />
+    </Style>
+    <Style Selector="MenuFlyoutPresenter MenuItem:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter Separator">
+        <Setter Property="Background" Value="#14000000" />
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="8,3" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}"
+                        Height="{TemplateBinding Height}" />
+            </ControlTemplate>
+        </Setter>
+    </Style>
+</Styles>

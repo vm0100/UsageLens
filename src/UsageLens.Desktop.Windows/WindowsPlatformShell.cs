@@ -1,14 +1,21 @@
 using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using SkiaSharp;
-using UsageLens.Desktop.Controls;
 using UsageLens.Desktop.Platform;
 
 namespace UsageLens.Desktop.Windows;
 
 public sealed partial class WindowsPlatformShell : IPlatformShell
 {
+    private static readonly Uri WindowsIconUri = new("avares://UsageLens/Assets/AppIcon.ico");
+
     private TrayIcon? _trayIcon;
+    private WindowIcon? _windowIcon;
+    private EventWaitHandle? _activationEvent;
+    private RegisteredWaitHandle? _activationWaitHandle;
 
     public bool PreferBottomRightFallback => true;
 
@@ -19,6 +26,9 @@ public sealed partial class WindowsPlatformShell : IPlatformShell
         Action onRefreshNow,
         Action onQuit)
     {
+        var app = Application.Current!;
+        app.Styles.Add(new WindowsTrayMenuStyles());
+
         var menu = new NativeMenu();
 
         var toggleItem = new NativeMenuItem("显示/隐藏悬浮窗");
@@ -43,13 +53,22 @@ public sealed partial class WindowsPlatformShell : IPlatformShell
 
         var icon = new TrayIcon
         {
-            Icon = TrayIconFactory.CreateAppWindowIcon(),
+            Icon = GetOrCreateWindowIcon(),
             ToolTipText = tooltip,
             Menu = menu,
             IsVisible = true
         };
         icon.Clicked += (_, _) => onTogglePopover(null);
         _trayIcon = icon;
+        TrayIcon.SetIcons(app, [icon]);
+
+        _activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ActivationEventName);
+        _activationWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+            _activationEvent,
+            (_, _) => Dispatcher.UIThread.Post(onOpenMainWindow),
+            state: null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
     }
 
     public void ConfigurePopoverWindow(Window window)
@@ -58,7 +77,7 @@ public sealed partial class WindowsPlatformShell : IPlatformShell
 
     public void ConfigureMainWindow(Window window)
     {
-        window.Icon = TrayIconFactory.CreateAppWindowIcon();
+        window.Icon = GetOrCreateWindowIcon();
     }
 
     public void ActivateCurrentApp()
@@ -81,8 +100,30 @@ public sealed partial class WindowsPlatformShell : IPlatformShell
 
     public void Dispose()
     {
+        _activationWaitHandle?.Unregister(null);
+        _activationWaitHandle = null;
+        _activationEvent?.Dispose();
+        _activationEvent = null;
+
+        if (Application.Current is { } app)
+        {
+            TrayIcon.SetIcons(app, null);
+        }
+
         _trayIcon?.Dispose();
         _trayIcon = null;
+        _windowIcon = null;
+    }
+
+    private WindowIcon GetOrCreateWindowIcon()
+    {
+        if (_windowIcon is null)
+        {
+            using var stream = AssetLoader.Open(WindowsIconUri);
+            _windowIcon = new WindowIcon(stream);
+        }
+
+        return _windowIcon;
     }
 
     [LibraryImport("kernel32.dll")]

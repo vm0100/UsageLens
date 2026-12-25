@@ -160,20 +160,21 @@ public sealed class MonthlyUsageChart : Control
                 var totalH = Math.Max(6.0, (double)b.TotalTokens / maxTokens * plotH);
                 var barTop = baseY - totalH;
 
-                using (context.PushClip(new RoundedRect(new Rect(barX, barTop, barW, totalH), 3.5)))
+                var cursorY = baseY;
+                for (var sIdx = 0; sIdx < b.TopModels.Count; sIdx++)
                 {
-                    var cursorY = baseY;
-                    foreach (var slice in b.TopModels)
+                    var slice = b.TopModels[sIdx];
+                    if (slice.TotalTokens <= 0)
                     {
-                        if (slice.TotalTokens <= 0)
-                        {
-                            continue;
-                        }
-
-                        var segH = Math.Max(1.5, (double)slice.TotalTokens / b.TotalTokens * totalH);
-                        context.FillRectangle(ChartTheme.GetBrush(slice.ColorHex), new Rect(barX, cursorY - segH, barW, segH + 0.5));
-                        cursorY -= segH;
+                        continue;
                     }
+
+                    var segH = Math.Max(1.5, (double)slice.TotalTokens / b.TotalTokens * totalH);
+                    var segTop = Math.Max(barTop, cursorY - segH);
+                    var drawH = Math.Max(1.5, cursorY - segTop);
+                    var radius = sIdx == b.TopModels.Count - 1 ? 3f : 0f;
+                    context.FillRectangle(ChartTheme.GetBrush(slice.ColorHex), new Rect(barX, segTop, barW, drawH + 0.5), radius);
+                    cursorY = segTop;
                 }
 
                 // 顶部调用次数微标
@@ -210,18 +211,33 @@ public sealed class MonthlyUsageChart : Control
             }
             context.DrawText(monthText, new Point(centerX - monthText.Width / 2, labelY));
 
-            // 底部 Token 总量（有数据的月份显示）
+            // 底部 Token 总量（有数据的月份显示，千万级省略小数位避免 12 列拥挤粘连）
             if (b.TotalTokens > 0)
             {
                 var tokText = new FormattedText(
-                    UsageFormatters.FormatTokensCompact(b.TotalTokens),
+                    FormatMonthlyTokens(b.TotalTokens),
                     CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight,
                     monoTypeface,
-                    9.5,
+                    8.5,
                     SubValueBrush);
                 context.DrawText(tokText, new Point(centerX - tokText.Width / 2, labelY + monthText.Height + 3));
             }
         }
+    }
+
+    private static string FormatMonthlyTokens(long tokens)
+    {
+        if (tokens >= 100_000_000)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{tokens / 100_000_000.0:F1}亿");
+        }
+
+        if (tokens >= 10_000_000)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{tokens / 10_000.0:F0}万");
+        }
+
+        return UsageFormatters.FormatTokensCompact(tokens);
     }
 }

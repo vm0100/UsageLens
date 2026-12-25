@@ -130,7 +130,7 @@ public sealed class TrendFitScatterChart : Control
             return;
         }
 
-        const double leftPad = 12;
+        const double leftPad = 36;
         const double rightPad = 12;
         var plotW = Math.Max(1, Bounds.Width - leftPad - rightPad);
         var x = Math.Clamp(e.GetPosition(this).X - leftPad, 0, plotW);
@@ -188,7 +188,7 @@ public sealed class TrendFitScatterChart : Control
             return;
         }
 
-        const double leftPad = 12;
+        const double leftPad = 36;
         const double rightPad = 12;
         const double topPad = 14;
         const double bottomPad = 42;
@@ -223,7 +223,7 @@ public sealed class TrendFitScatterChart : Control
                 ? string.Create(CultureInfo.InvariantCulture, $"{tickVal:F0}%")
                 : string.Create(CultureInfo.InvariantCulture, $"{tickVal:F0}");
             var tickTxt = new FormattedText(tickStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10, AxisTextBrush);
-            context.DrawText(tickTxt, new Point(leftPad, y - tickTxt.Height - 2));
+            context.DrawText(tickTxt, new Point(leftPad - tickTxt.Width - 6, y - tickTxt.Height / 2));
         }
 
         var maxX = Math.Max(1.0, samples.Count - 1.0);
