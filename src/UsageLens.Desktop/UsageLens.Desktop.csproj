@@ -20,6 +20,7 @@
     <PackageReference Include="AtomUI.Desktop.Controls" />
     <PackageReference Include="AtomUI.Desktop.Controls.Themes.AntDesign" />
     <PackageReference Include="AtomUI.Icons.AntDesign" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
     <PackageReference Include="ReactiveUI" />
     <PackageReference Include="ReactiveUI.Avalonia" />
     <PackageReference Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" />
