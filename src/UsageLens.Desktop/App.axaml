@@ -59,7 +59,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Height" Value="NaN" />
             <Setter Property="MinHeight" Value="0" />
-            <Setter Property="IsWaveSpiritEnabled" Value="False" />
+            <Setter Property="IsMotionEnabled" Value="False" />
             <Setter Property="CornerRadius" Value="{atom:SharedTokenResource BorderRadius}" />
         </Style>
 

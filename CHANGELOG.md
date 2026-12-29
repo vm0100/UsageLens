@@ -2,6 +2,12 @@
 
 本项目变更记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/) 规范。
 
+## [1.2.1] - 2026-12-29
+
+### Changed
+- **全仓依赖升级至最新稳定版**：升级 `Avalonia*`（`12.2.2`）、`AtomUI*`（`6.4.1`，消除 NativeAOT ILC 警告并适配 `DateTimeRange` / `IsMotionEnabled` / `IsClearButtonEnabled`）、`ReactiveUI`（`28.1.0`）与 `ReactiveUI.Avalonia*`（`12.1.9`）、`Microsoft.Data.Sqlite` & `Microsoft.Extensions.DependencyInjection`（`11.0.1`）、`SQLitePCLRaw.bundle_e_sqlite3`（`3.0.5` / SQLite `3.53.4`）。
+- **测试平台与 CI/CD 优化**：`xunit.v3` 升级至 `4.0.4` 并启用 .NET 10 原生 `Microsoft.Testing.Platform` runner（`global.json`）；GitHub Actions 升级至 `actions/checkout@v7` 与 `actions/setup-dotnet@v6`；Release 流水线改为 Draft Release 直传产物（零 Actions Artifact 占用）。
+
 ## [1.2.0] - 2026-12-29
 
 ### Changed

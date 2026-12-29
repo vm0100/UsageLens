@@ -51,7 +51,7 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
     private bool _syncingTimeSelection;
 
     [Reactive] private int _selectedRangeIndex;
-    [Reactive] private DateViewerRange _selectedDateRange = new(null, null);
+    [Reactive] private DateTimeRange _selectedDateRange = new(null, null);
     [Reactive] private string _selectedDateLabel = "按日期";
     [Reactive] private int _selectedRankingTabIndex;
     [Reactive] private int _selectedRankingSortIndex;
@@ -121,7 +121,7 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
                     _syncingTimeSelection = true;
                     try
                     {
-                        SelectedDateRange = new DateViewerRange(null, null);
+                        SelectedDateRange = new DateTimeRange(null, null);
                         SelectedDateLabel = "按日期";
                     }
                     finally

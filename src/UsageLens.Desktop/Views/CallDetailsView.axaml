@@ -30,7 +30,7 @@
                 </atom:Segmented>
                 <atom:LineEdit Width="220"
                                SizeType="Small"
-                               IsAllowClear="True"
+                               IsClearButtonEnabled="True"
                                PlaceholderText="搜索会话 / 工作区 / 模型"
                                Text="{Binding SearchText, Mode=TwoWay}" />
             </StackPanel>
