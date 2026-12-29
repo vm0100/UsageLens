@@ -37,8 +37,26 @@ jobs:
           dotnet build UsageLens.slnx -c Release
           dotnet test UsageLens.slnx -c Release --no-build --verbosity normal
 
-  build-macos:
+  prepare-release:
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure Draft Release Exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --draft \
+              --title "UsageLens ${TAG}" \
+              --notes "Building release assets..."
+          fi
+
+  build-macos:
+    needs: prepare-release
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -51,8 +69,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish macOS arm64 NativeAOT
+      - name: Publish macOS arm64 NativeAOT & Upload to Release
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
@@ -70,22 +89,18 @@ jobs:
           mkdir -p dmg-staging dist
           cp -R "${APP_PATH}" dmg-staging/
           ln -s /Applications dmg-staging/Applications
+          DMG="dist/UsageLens-${TAG}-macos-arm64.dmg"
           hdiutil create \
             -volname "UsageLens" \
             -srcfolder dmg-staging \
             -ov \
             -format UDZO \
-            "dist/UsageLens-${TAG}-macos-arm64.dmg"
+            "${DMG}"
 
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-arm64
-          path: dist/*.dmg
-          if-no-files-found: error
+          gh release upload "${TAG}" "${DMG}" --repo "${GITHUB_REPOSITORY}" --clobber
 
   build-windows:
-    needs: test
+    needs: prepare-release
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -98,9 +113,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish Windows x64 NativeAOT
+      - name: Publish Windows x64 NativeAOT & Upload to Release
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -125,42 +141,35 @@ jobs:
             throw "UsageLens.exe not found in publish output."
           }
 
+          $zip = "dist/UsageLens-$($env:TAG)-win-x64.zip"
           Compress-Archive `
             -Path $stageDir `
-            -DestinationPath "dist/UsageLens-$($env:TAG)-win-x64.zip" `
+            -DestinationPath $zip `
             -CompressionLevel Optimal `
             -Force
 
-      - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: win-x64
-          path: dist/*.zip
-          if-no-files-found: error
+          gh release upload $env:TAG $zip --repo $env:GITHUB_REPOSITORY --clobber
 
   release:
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-
-      - name: Generate SHA256SUMS
-        run: |
-          set -euo pipefail
-          cd release-assets
-          sha256sum *.dmg *.zip > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Publish GitHub Release
+      - name: Finalize Release & Generate SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          mkdir -p release-assets
+          gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "*.dmg" \
+            --pattern "*.zip" \
+            --dir release-assets
+
+          (cd release-assets && sha256sum *.dmg *.zip > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
           cat > release-notes.md <<'EOF'
           ## 安装说明
 
@@ -177,12 +186,9 @@ jobs:
           cat release-assets/SHA256SUMS.txt >> release-notes.md
           echo '```' >> release-notes.md
 
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
-            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file release-notes.md
-          else
-            gh release create "${TAG}" release-assets/* \
-              --repo "${GITHUB_REPOSITORY}" \
-              --title "UsageLens ${TAG}" \
-              --notes-file release-notes.md
-          fi
+          gh release upload "${TAG}" release-assets/SHA256SUMS.txt --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release edit "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --draft=false \
+            --title "UsageLens ${TAG}" \
+            --notes-file release-notes.md
