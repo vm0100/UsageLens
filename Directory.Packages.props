@@ -15,6 +15,7 @@
     <PackageVersion Include="ReactiveUI" Version="28.1.0" />
     <PackageVersion Include="ReactiveUI.Avalonia" Version="12.1.9" />
     <PackageVersion Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" Version="12.1.9" />
+    <PackageVersion Include="ReactiveUI.Binding.Avalonia" Version="12.2.0" />
     <PackageVersion Include="ReactiveUI.SourceGenerators" Version="7.2.0" />
     <PackageVersion Include="ReactiveUI.Binding.SourceGenerators" Version="12.2.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />

@@ -23,6 +23,7 @@
     <PackageReference Include="ReactiveUI" />
     <PackageReference Include="ReactiveUI.Avalonia" />
     <PackageReference Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="ReactiveUI.Binding.Avalonia" />
     <PackageReference Include="ReactiveUI.SourceGenerators" PrivateAssets="all" />
     <PackageReference Include="ReactiveUI.Binding.SourceGenerators" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

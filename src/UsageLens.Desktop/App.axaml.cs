@@ -1,7 +1,10 @@
+using AtomUI.Controls.Commons;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using UsageLens.Core.Services;
 using UsageLens.Desktop.Platform;
@@ -25,6 +28,36 @@ public sealed partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        // AtomUI 6.4.1 在 Windows CSD 下将 TitleBar 托管在 TopLevelHost._overlay（TopLevel 兄弟节点），
+        // 导致 AbstractSegmented.ShouldTriggerSelection 调用 TopLevel.GetTopLevel 返回 null 而拦截点击。
+        InputElement.PointerReleasedEvent.AddClassHandler<AbstractSegmentedItem>(OnOverlaySegmentedItemPointerReleased);
+    }
+
+    private static void OnOverlaySegmentedItemPointerReleased(AbstractSegmentedItem item, PointerReleasedEventArgs e)
+    {
+        if (e.Handled
+            || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased
+            || !item.IsEffectivelyEnabled
+            || !item.IsEffectivelyVisible
+            || TopLevel.GetTopLevel(item) is not null
+            || item.Parent is not AbstractSegmented segmented
+            || item.GetVisualAncestors().LastOrDefault() is not (Visual rootVisual and IInputElement rootInput))
+        {
+            return;
+        }
+
+        if (rootInput.InputHitTest(e.GetPosition(rootVisual)) is not Visual hit
+            || (hit != item && !item.IsVisualAncestorOf(hit)))
+        {
+            return;
+        }
+
+        var index = segmented.IndexFromContainer(item);
+        if (index >= 0)
+        {
+            segmented.SelectedIndex = index;
+            e.Handled = true;
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()
