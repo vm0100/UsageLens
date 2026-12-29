@@ -18,6 +18,7 @@ public sealed partial class App : Application
     private IServiceScope? _mainWindowScope;
     private MainWindow? _mainWindow;
     private long _memoryTrimVersion;
+    private bool _isShuttingDown;
 
     public static IServiceProvider Services { get; set; } = default!;
 
@@ -151,6 +152,12 @@ public sealed partial class App : Application
 
     private void ShutdownApp(IClassicDesktopStyleApplicationLifetime desktop)
     {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        _isShuttingDown = true;
         Interlocked.Increment(ref _memoryTrimVersion);
 
         if (_mainWindow is { } win)

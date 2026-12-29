@@ -107,4 +107,10 @@ public sealed partial class TrayPopoverWindow : Window
         _lastDeactivatedHideUtc = DateTimeOffset.UtcNow;
         Hide();
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Deactivated -= OnWindowDeactivated;
+        base.OnClosed(e);
+    }
 }

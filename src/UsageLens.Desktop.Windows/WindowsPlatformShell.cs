@@ -48,7 +48,7 @@ public sealed partial class WindowsPlatformShell : IPlatformShell
         menu.Add(new NativeMenuItemSeparator());
 
         var quitItem = new NativeMenuItem("退出 UsageLens");
-        quitItem.Click += (_, _) => onQuit();
+        quitItem.Click += (_, _) => Dispatcher.UIThread.Post(onQuit);
         menu.Add(quitItem);
 
         var icon = new TrayIcon

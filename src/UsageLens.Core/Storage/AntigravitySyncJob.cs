@@ -794,7 +794,12 @@ public sealed class AntigravitySyncJob : IDisposable
             _loopCts.Dispose();
             _loopCts = null;
         }
-        _syncGate.Dispose();
+
+        if (_syncGate.Wait(200))
+        {
+            _syncGate.Release();
+            _syncGate.Dispose();
+        }
     }
 
     private sealed record SummaryEntry(string Title, string WorkspacePath, DateTimeOffset LastModifiedAt);

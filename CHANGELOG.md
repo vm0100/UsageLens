@@ -2,6 +2,12 @@
 
 本项目变更记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/) 规范。
 
+## [1.2.2] - 2026-12-29
+
+### Fixed
+- **修复 macOS 状态栏右键退出进程残留**：将 `NSStatusBarButton` 事件监听由 `MouseDown` 改为 `LeftMouseUp | RightMouseUp`，并将菜单弹窗延后到 `Dispatcher.UIThread` 主循环下一拍执行，彻底避免 `performClick:` 在 `NSControlTrackMouse` 跟踪循环内吞掉 `RightMouseUp` 导致主线程卡死、退出回调无法调度。
+- **全退出链路加固与桥接精简**：`MacStatusBarController` 增加 `_isMenuOpen` 重入守卫、释放前先解绑 `target/action/menu` 并合并 `CreateNSImage` 复用；`App.ShutdownApp` 增加幂等守卫；`TrayPopoverWindow` 关窗解绑 `Deactivated`；`AntigravitySyncJob.Dispose` 避免与后台同步竞态释放信号量；Windows 托盘菜单退出改由 `Dispatcher.UIThread.Post` 派发。
+
 ## [1.2.1] - 2026-12-29
 
 ### Changed

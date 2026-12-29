@@ -9,17 +9,17 @@ namespace UsageLens.Desktop.MacOS;
 
 /// <summary>
 /// 原生 macOS AppKit NSStatusItem 桥接（纯离线、零第三方依赖、NativeAOT 兼容）：
-/// - 左键点击图标：读取图标实时屏幕锚点并切换悬浮窗（悬浮窗自动跟随图标与当前显示器）
-/// - 右键/Ctrl+左键点击图标：弹出原生 NSMenu
-/// - 动态切换 NSApplicationActivationPolicy（默认 Accessory 隐藏 Dock 图标，独立 --panel 子进程切 Regular）
+/// - 左键松开图标：读取图标实时屏幕锚点并切换悬浮窗（自动跟随图标与当前显示器）
+/// - 右键/Ctrl+左键松开图标：延后到主循环下一拍弹出原生 NSMenu，避免嵌套跟踪循环吞事件
+/// - 动态切换 NSApplicationActivationPolicy（默认 Accessory 隐藏 Dock 图标，开主面板切 Regular）
 /// </summary>
 [SupportedOSPlatform("macos")]
 public sealed unsafe partial class MacStatusBarController : IDisposable
 {
     private const string ObjCLib = "/usr/lib/libobjc.A.dylib";
     private const string SystemLib = "/usr/lib/libSystem.B.dylib";
-    private const ulong EventMaskLeftMouseDown = 1UL << 1;
-    private const ulong EventMaskRightMouseDown = 1UL << 3;
+    private const ulong EventMaskLeftMouseUp = 1UL << 2;
+    private const ulong EventMaskRightMouseUp = 1UL << 4;
     private const long EventTypeRightMouseDown = 3;
     private const long EventTypeRightMouseUp = 4;
     private const ulong ModifierFlagControl = 1UL << 18;
@@ -47,6 +47,7 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
     private nint _button;
     private nint _target;
     private nint _contextMenu;
+    private bool _isMenuOpen;
     private bool _disposed;
 
     public MacStatusBarController(
@@ -86,7 +87,7 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
             objc_msgSend_void_nint(_button, sel_registerName("setToolTip:"), CreateNSString(tooltip));
             objc_msgSend_void_nint(_button, sel_registerName("setTarget:"), _target);
             objc_msgSend_void_nint(_button, sel_registerName("setAction:"), sel_registerName("onStatusItemClick:"));
-            objc_msgSend_long_ulong(_button, sel_registerName("sendActionOn:"), EventMaskLeftMouseDown | EventMaskRightMouseDown);
+            objc_msgSend_long_ulong(_button, sel_registerName("sendActionOn:"), EventMaskLeftMouseUp | EventMaskRightMouseUp);
         }
 
         _contextMenu = BuildContextMenu();
@@ -122,35 +123,18 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
     public static void SetApplicationIcon(byte[] pngBytes)
     {
         var nsApp = GetSharedApplication();
-        if (nsApp == 0 || pngBytes.Length == 0)
+        var nsImage = CreateNSImage(pngBytes);
+        if (nsApp == 0 || nsImage == 0)
         {
+            if (nsImage != 0)
+            {
+                objc_msgSend_void(nsImage, sel_registerName("release"));
+            }
             return;
         }
 
-        fixed (byte* ptr = pngBytes)
-        {
-            var data = objc_msgSend_nint_ptr_nuint(
-                objc_getClass("NSData"),
-                sel_registerName("dataWithBytes:length:"),
-                (nint)ptr,
-                (nuint)pngBytes.Length);
-            if (data == 0)
-            {
-                return;
-            }
-
-            var nsImage = objc_msgSend_nint_nint(
-                objc_msgSend_nint(objc_getClass("NSImage"), sel_registerName("alloc")),
-                sel_registerName("initWithData:"),
-                data);
-            if (nsImage == 0)
-            {
-                return;
-            }
-
-            objc_msgSend_void_nint(nsApp, sel_registerName("setApplicationIconImage:"), nsImage);
-            objc_msgSend_void(nsImage, sel_registerName("release"));
-        }
+        objc_msgSend_void_nint(nsApp, sel_registerName("setApplicationIconImage:"), nsImage);
+        objc_msgSend_void(nsImage, sel_registerName("release"));
     }
 
     public static void ConfigurePopoverWindow(IPlatformHandle? handle)
@@ -220,8 +204,16 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
             _active = null;
         }
 
+        if (_button != 0)
+        {
+            objc_msgSend_void_nint(_button, sel_registerName("setTarget:"), 0);
+            objc_msgSend_void_nint(_button, sel_registerName("setAction:"), 0);
+            _button = 0;
+        }
+
         if (_statusItem != 0)
         {
+            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), 0);
             if (_statusBar != 0)
             {
                 objc_msgSend_void_nint(_statusBar, sel_registerName("removeStatusItem:"), _statusItem);
@@ -245,6 +237,25 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
 
     private void ApplyIcon(byte[] pngBytes)
     {
+        var nsImage = CreateNSImage(pngBytes);
+        if (nsImage == 0)
+        {
+            return;
+        }
+
+        objc_msgSend_void_CGSize(nsImage, sel_registerName("setSize:"), new CGSize(18, 18));
+        objc_msgSend_void_bool(nsImage, sel_registerName("setTemplate:"), true);
+        objc_msgSend_void_nint(_button, sel_registerName("setImage:"), nsImage);
+        objc_msgSend_void(nsImage, sel_registerName("release"));
+    }
+
+    private static nint CreateNSImage(byte[] pngBytes)
+    {
+        if (pngBytes.Length == 0)
+        {
+            return 0;
+        }
+
         fixed (byte* ptr = pngBytes)
         {
             var data = objc_msgSend_nint_ptr_nuint(
@@ -254,22 +265,13 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
                 (nuint)pngBytes.Length);
             if (data == 0)
             {
-                return;
+                return 0;
             }
 
-            var nsImage = objc_msgSend_nint_nint(
+            return objc_msgSend_nint_nint(
                 objc_msgSend_nint(objc_getClass("NSImage"), sel_registerName("alloc")),
                 sel_registerName("initWithData:"),
                 data);
-            if (nsImage == 0)
-            {
-                return;
-            }
-
-            objc_msgSend_void_CGSize(nsImage, sel_registerName("setSize:"), new CGSize(18, 18));
-            objc_msgSend_void_bool(nsImage, sel_registerName("setTemplate:"), true);
-            objc_msgSend_void_nint(_button, sel_registerName("setImage:"), nsImage);
-            objc_msgSend_void(nsImage, sel_registerName("release"));
         }
     }
 
@@ -317,15 +319,37 @@ public sealed unsafe partial class MacStatusBarController : IDisposable
 
         if (IsRightOrControlClick() && _contextMenu != 0 && _button != 0)
         {
-            // 使用 AppKit 标准状态栏菜单挂载模式，确保菜单紧贴菜单栏下缘展开且不出现误滚动箭头
-            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), _contextMenu);
-            objc_msgSend_void_nint(_button, sel_registerName("performClick:"), 0);
-            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), 0);
+            // 延后到主循环下一拍再弹菜单，彻底脱离 NSControlTrackMouse 跟踪循环，避免 performClick: 吞掉 MouseUp 卡死退出调度
+            Dispatcher.UIThread.Post(ShowContextMenu);
             return;
         }
 
         var anchor = TryGetAnchor();
         Dispatcher.UIThread.Post(() => _onTogglePopover(anchor));
+    }
+
+    private void ShowContextMenu()
+    {
+        if (_disposed || _isMenuOpen || _statusItem == 0 || _contextMenu == 0 || _button == 0)
+        {
+            return;
+        }
+
+        _isMenuOpen = true;
+        try
+        {
+            // 使用 AppKit 标准状态栏菜单挂载模式，确保菜单紧贴菜单栏下缘展开且不出现误滚动箭头
+            objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), _contextMenu);
+            objc_msgSend_void_nint(_button, sel_registerName("performClick:"), 0);
+            if (!_disposed && _statusItem != 0)
+            {
+                objc_msgSend_void_nint(_statusItem, sel_registerName("setMenu:"), 0);
+            }
+        }
+        finally
+        {
+            _isMenuOpen = false;
+        }
     }
 
     private static bool IsRightOrControlClick()
