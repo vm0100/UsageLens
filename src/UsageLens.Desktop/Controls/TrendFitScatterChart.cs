@@ -39,6 +39,9 @@ public sealed class TrendFitScatterChart : Control
     private int[] _drawDotIndices = [];
     private StepRegressionResult? _cachedFit;
     private double _cachedYMax = 1.0;
+    private FitRenderCache? _renderCache;
+    private LegendTextCache? _legendCache;
+    private FormattedText? _emptyText;
 
     static TrendFitScatterChart()
     {
@@ -50,6 +53,7 @@ public sealed class TrendFitScatterChart : Control
         base.OnPropertyChanged(change);
         if (change.Property == SamplesProperty || change.Property == UnitHintProperty)
         {
+            _renderCache = null;
             RecomputeFitCache();
         }
     }
@@ -182,13 +186,12 @@ public sealed class TrendFitScatterChart : Control
             return;
         }
 
-        var typeface = ChartTheme.UiTypeface;
-        var monoTypeface = ChartTheme.MonoTypeface;
         var samples = Samples;
 
         if (samples is null || samples.Count == 0)
         {
-            var empty = new FormattedText("暂无拟合样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, AxisTextBrush);
+            _renderCache = null;
+            var empty = _emptyText ??= new FormattedText("暂无拟合样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, ChartTheme.UiTypeface, 12, AxisTextBrush);
             context.DrawText(empty, new Point((bounds.Width - empty.Width) / 2, (bounds.Height - empty.Height) / 2));
             return;
         }
@@ -210,25 +213,116 @@ public sealed class TrendFitScatterChart : Control
             RecomputeFitCache();
         }
 
+        var fit = _cachedFit!;
+        var unitHint = UnitHint;
+        var cache = _renderCache;
+        if (cache is null
+            || !ReferenceEquals(cache.Samples, samples)
+            || !ReferenceEquals(cache.Fit, fit)
+            || !string.Equals(cache.UnitHint, unitHint, StringComparison.Ordinal)
+            || Math.Abs(cache.Width - bounds.Width) > 0.5
+            || Math.Abs(cache.Height - bounds.Height) > 0.5)
+        {
+            cache = BuildRenderCache(samples, fit, unitHint, bounds.Width, bounds.Height, leftPad, topPad, plotW, plotH);
+            _renderCache = cache;
+        }
+
+        // 水平参考线与左侧刻度
+        for (var i = 0; i < cache.YGridYs.Length; i++)
+        {
+            var y = cache.YGridYs[i];
+            context.DrawLine(GridPen, new Point(leftPad, y), new Point(leftPad + plotW, y));
+            var (txt, pos) = cache.YLabels[i];
+            context.DrawText(txt, pos);
+        }
+
+        if (cache.CiGeo is not null)
+        {
+            context.DrawGeometry(CiBandBrush, null, cache.CiGeo);
+        }
+
+        for (var k = 0; k < cache.DotPoints.Length; k++)
+        {
+            context.DrawEllipse(ScatterDotBrush, null, cache.DotPoints[k], 2.2, 2.2);
+        }
+
+        if (cache.OlsLine is { } ols)
+        {
+            context.DrawLine(OlsPen, ols.Start, ols.End);
+        }
+
+        if (cache.LoessGeo is not null)
+        {
+            context.DrawGeometry(null, LoessPen, cache.LoessGeo);
+        }
+
+        // 悬停高亮散点
+        if (_hoveredIndex >= 0 && _hoveredIndex < samples.Count)
+        {
+            var maxX = Math.Max(1.0, samples.Count - 1.0);
+            var hx = samples.Count == 1 ? leftPad + plotW / 2.0 : leftPad + (_cachedXs[_hoveredIndex] / maxX) * plotW;
+            var hy = cache.BaseY - Math.Clamp(_cachedYs[_hoveredIndex] / _cachedYMax, 0, 1) * plotH;
+            context.DrawEllipse(AccentBrush, HoverRingPen, new Point(hx, hy), 4.5, 4.5);
+        }
+
+        for (var i = 0; i < cache.XLabels.Length; i++)
+        {
+            var (txt, pos) = cache.XLabels[i];
+            context.DrawText(txt, pos);
+        }
+
+        var legend = _legendCache ??= LegendTextCache.Create(ChartTheme.UiTypeface);
+        var legendY = cache.BaseY + 23;
+        var lx = leftPad;
+        context.DrawEllipse(ScatterDotBrush, null, new Point(lx + 3, legendY + 6), 2.8, 2.8);
+        context.DrawText(legend.Obs, new Point(lx + 9, legendY));
+        lx += legend.Obs.Width + 20;
+
+        context.DrawLine(LoessPen, new Point(lx, legendY + 6), new Point(lx + 10, legendY + 6));
+        context.DrawText(legend.Loess, new Point(lx + 14, legendY));
+        lx += legend.Loess.Width + 24;
+
+        context.FillRectangle(CiBandBrush, new Rect(lx, legendY + 2, 10, 8), 2f);
+        context.DrawText(legend.Ci, new Point(lx + 14, legendY));
+        lx += legend.Ci.Width + 24;
+
+        context.DrawLine(OlsPen, new Point(lx, legendY + 6), new Point(lx + 12, legendY + 6));
+        context.DrawText(legend.Ols, new Point(lx + 16, legendY));
+
+        context.DrawText(cache.StatText, cache.StatPos);
+    }
+
+    private FitRenderCache BuildRenderCache(
+        IReadOnlyList<FitScatterSample> samples,
+        StepRegressionResult fit,
+        string unitHint,
+        double width,
+        double height,
+        double leftPad,
+        double topPad,
+        double plotW,
+        double plotH)
+    {
+        var typeface = ChartTheme.UiTypeface;
         var xs = _cachedXs;
         var ys = _cachedYs;
-        var fit = _cachedFit!;
         var yMax = _cachedYMax;
         var baseY = topPad + plotH;
 
-        // 水平参考线与左侧刻度
+        var yGridYs = new double[3];
+        var yLabels = new (FormattedText Text, Point Pos)[3];
         for (var i = 0; i <= 2; i++)
         {
             var ratio = i / 2.0;
             var y = baseY - plotH * ratio;
-            context.DrawLine(GridPen, new Point(leftPad, y), new Point(leftPad + plotW, y));
+            yGridYs[i] = y;
 
             var tickVal = yMax * ratio;
-            var tickStr = UnitHint == "pct"
+            var tickStr = unitHint == "pct"
                 ? string.Create(CultureInfo.InvariantCulture, $"{tickVal:F0}%")
                 : string.Create(CultureInfo.InvariantCulture, $"{tickVal:F0}");
-            var tickTxt = new FormattedText(tickStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10, AxisTextBrush);
-            context.DrawText(tickTxt, new Point(leftPad - tickTxt.Width - 6, y - tickTxt.Height / 2));
+            var tickTxt = new FormattedText(tickStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, AxisTextBrush);
+            yLabels[i] = (tickTxt, new Point(leftPad - tickTxt.Width - 6, y - tickTxt.Height / 2));
         }
 
         var maxX = Math.Max(1.0, samples.Count - 1.0);
@@ -236,101 +330,89 @@ public sealed class TrendFitScatterChart : Control
             samples.Count == 1 ? leftPad + plotW / 2.0 : leftPad + (xVal / maxX) * plotW,
             baseY - Math.Clamp(yVal / yMax, 0, 1) * plotH);
 
-        // 1. 95% 置信带
+        StreamGeometry? ciGeo = null;
         if (fit.Grid.Count >= 2)
         {
-            var ciGeo = new StreamGeometry();
-            using (var g = ciGeo.Open())
+            ciGeo = new StreamGeometry();
+            using var g = ciGeo.Open();
+            g.BeginFigure(MapPt(fit.Grid[0].X, fit.Grid[0].CiHigh), true);
+            for (var i = 1; i < fit.Grid.Count; i++)
             {
-                g.BeginFigure(MapPt(fit.Grid[0].X, fit.Grid[0].CiHigh), true);
-                for (var i = 1; i < fit.Grid.Count; i++)
-                {
-                    g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].CiHigh));
-                }
-                for (var i = fit.Grid.Count - 1; i >= 0; i--)
-                {
-                    g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].CiLow));
-                }
-                g.EndFigure(true);
+                g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].CiHigh));
             }
-            context.DrawGeometry(CiBandBrush, null, ciGeo);
+            for (var i = fit.Grid.Count - 1; i >= 0; i--)
+            {
+                g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].CiLow));
+            }
+            g.EndFigure(true);
         }
 
-        // 2. 散点观测值（大样本已抽样至 <= 500 点，LOESS/OLS 仍基于全量样本）
+        var dotPoints = new Point[_drawDotIndices.Length];
         for (var k = 0; k < _drawDotIndices.Length; k++)
         {
             var i = _drawDotIndices[k];
-            var p = MapPt(xs[i], ys[i]);
-            context.DrawEllipse(ScatterDotBrush, null, p, 2.2, 2.2);
+            dotPoints[k] = MapPt(xs[i], ys[i]);
         }
 
-        // 3. OLS 线性虚线
-        if (samples.Count >= 2)
-        {
-            var pStart = MapPt(0, Math.Clamp(fit.Intercept, 0, yMax));
-            var pEnd = MapPt(maxX, Math.Clamp(fit.Intercept + fit.Slope * maxX, 0, yMax));
-            context.DrawLine(OlsPen, pStart, pEnd);
-        }
+        (Point Start, Point End)? olsLine = samples.Count >= 2
+            ? (MapPt(0, Math.Clamp(fit.Intercept, 0, yMax)), MapPt(maxX, Math.Clamp(fit.Intercept + fit.Slope * maxX, 0, yMax)))
+            : null;
 
-        // 4. LOESS 平滑拟合曲线
+        StreamGeometry? loessGeo = null;
         if (fit.Grid.Count >= 2)
         {
-            var loessGeo = new StreamGeometry();
-            using (var g = loessGeo.Open())
+            loessGeo = new StreamGeometry();
+            using var g = loessGeo.Open();
+            g.BeginFigure(MapPt(fit.Grid[0].X, fit.Grid[0].Fit), false);
+            for (var i = 1; i < fit.Grid.Count; i++)
             {
-                g.BeginFigure(MapPt(fit.Grid[0].X, fit.Grid[0].Fit), false);
-                for (var i = 1; i < fit.Grid.Count; i++)
-                {
-                    g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].Fit));
-                }
-                g.EndFigure(false);
+                g.LineTo(MapPt(fit.Grid[i].X, fit.Grid[i].Fit));
             }
-            context.DrawGeometry(null, LoessPen, loessGeo);
+            g.EndFigure(false);
         }
 
-        // 悬停高亮散点
-        if (_hoveredIndex >= 0 && _hoveredIndex < samples.Count)
-        {
-            var hp = MapPt(xs[_hoveredIndex], ys[_hoveredIndex]);
-            context.DrawEllipse(AccentBrush, HoverRingPen, hp, 4.5, 4.5);
-        }
-
-        // X 轴步号标签
         var tickCount = Math.Min(samples.Count, 6);
+        var xLabels = new (FormattedText Text, Point Pos)[tickCount];
         for (var k = 0; k < tickCount; k++)
         {
             var idx = tickCount == 1 ? 0 : (int)Math.Round((double)k / (tickCount - 1) * (samples.Count - 1));
             var p = MapPt(xs[idx], 0);
-            var txt = new FormattedText($"#{samples[idx].StepIndex}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10, AxisTextBrush);
+            var txt = new FormattedText($"#{samples[idx].StepIndex}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, AxisTextBrush);
             var tx = Math.Clamp(p.X - txt.Width / 2, leftPad, leftPad + plotW - txt.Width);
-            context.DrawText(txt, new Point(tx, baseY + 4));
+            xLabels[k] = (txt, new Point(tx, baseY + 4));
         }
 
-        // 底部图例 + r / R² 统计（与截图 3 一致）
-        var legendY = baseY + 23;
-        var lx = leftPad;
-        context.DrawEllipse(ScatterDotBrush, null, new Point(lx + 3, legendY + 6), 2.8, 2.8);
-        var l1 = new FormattedText("观测值", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
-        context.DrawText(l1, new Point(lx + 9, legendY));
-        lx += l1.Width + 20;
-
-        context.DrawLine(LoessPen, new Point(lx, legendY + 6), new Point(lx + 10, legendY + 6));
-        var l2 = new FormattedText("LOESS 拟合", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
-        context.DrawText(l2, new Point(lx + 14, legendY));
-        lx += l2.Width + 24;
-
-        context.FillRectangle(CiBandBrush, new Rect(lx, legendY + 2, 10, 8), 2f);
-        var l3 = new FormattedText("95% CI", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, AxisTextBrush);
-        context.DrawText(l3, new Point(lx + 14, legendY));
-        lx += l3.Width + 24;
-
-        context.DrawLine(OlsPen, new Point(lx, legendY + 6), new Point(lx + 12, legendY + 6));
-        var l4 = new FormattedText("OLS 线性", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
-        context.DrawText(l4, new Point(lx + 16, legendY));
-
         var statStr = string.Create(CultureInfo.InvariantCulture, $"r = {fit.R:F2} · R² = {fit.R2:F2}");
-        var statText = new FormattedText(statStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, AxisTextBrush);
-        context.DrawText(statText, new Point(leftPad + plotW - statText.Width, legendY));
+        var statText = new FormattedText(statStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
+        var statPos = new Point(leftPad + plotW - statText.Width, baseY + 23);
+
+        return new FitRenderCache(samples, fit, unitHint, width, height, baseY, yGridYs, yLabels, ciGeo, dotPoints, olsLine, loessGeo, xLabels, statText, statPos);
+    }
+
+    private sealed record FitRenderCache(
+        IReadOnlyList<FitScatterSample> Samples,
+        StepRegressionResult Fit,
+        string UnitHint,
+        double Width,
+        double Height,
+        double BaseY,
+        double[] YGridYs,
+        (FormattedText Text, Point Pos)[] YLabels,
+        StreamGeometry? CiGeo,
+        Point[] DotPoints,
+        (Point Start, Point End)? OlsLine,
+        StreamGeometry? LoessGeo,
+        (FormattedText Text, Point Pos)[] XLabels,
+        FormattedText StatText,
+        Point StatPos);
+
+    private sealed record LegendTextCache(FormattedText Obs, FormattedText Loess, FormattedText Ci, FormattedText Ols)
+    {
+        public static LegendTextCache Create(Typeface typeface) => new(
+            new FormattedText("观测值", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush),
+            new FormattedText("LOESS 拟合", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush),
+            new FormattedText("95% CI", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush),
+            new FormattedText("OLS 线性", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush));
     }
 
     private static double NiceCeiling(double value, double cap)

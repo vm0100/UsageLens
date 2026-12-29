@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using UsageLens.Core.Analytics;
 using UsageLens.Core.Formatting;
 using UsageLens.Core.Models;
 
@@ -12,8 +13,7 @@ namespace UsageLens.Core.Storage;
 /// </summary>
 public sealed class AntigravitySyncJob : IDisposable
 {
-    public const double MinSpeedDurationSeconds = 0.5;
-    public const long MinMeanOutputTokens = 50;
+    private const double MinStreamDurationSeconds = 0.5;
 
     private static readonly TimeSpan DefaultSyncInterval = TimeSpan.FromMinutes(5);
 
@@ -167,15 +167,12 @@ public sealed class AntigravitySyncJob : IDisposable
             return false;
         }
 
-        var summariesById = new Dictionary<string, SummaryEntry>(StringComparer.OrdinalIgnoreCase);
+        var summariesById = LoadSummariesAcrossRoots(roots, out var blobBuffer);
         var dbFilesById = new Dictionary<string, (string DbPath, AntigravityDataRoot Root)>(StringComparer.OrdinalIgnoreCase);
-        var blobBuffer = new byte[8192];
 
         foreach (var root in roots)
         {
             ct.ThrowIfCancellationRequested();
-            LoadSummaryDatabase(root, summariesById, ref blobBuffer);
-
             if (!Directory.Exists(root.ConversationsDirectory))
             {
                 continue;
@@ -192,8 +189,8 @@ public sealed class AntigravitySyncJob : IDisposable
             }
         }
 
-        var toUpsert = new List<LedgerConversationEntry>();
-        var titleUpdates = new List<(string ConversationId, string Title)>();
+        List<LedgerConversationEntry>? toUpsert = null;
+        List<(string ConversationId, string Title)>? titleUpdates = null;
 
         foreach (var (conversationId, (dbPath, root)) in dbFilesById)
         {
@@ -205,12 +202,13 @@ public sealed class AntigravitySyncJob : IDisposable
             {
                 if (summary is not null && !string.IsNullOrWhiteSpace(summary.Title) && cursor.Title != summary.Title)
                 {
-                    titleUpdates.Add((conversationId, summary.Title));
+                    (titleUpdates ??= []).Add((conversationId, summary.Title));
                     _cursors[conversationId] = cursor with { Title = summary.Title };
                 }
                 continue;
             }
 
+            blobBuffer ??= new byte[8192];
             var decoded = ReadSingleConversation(conversationId, dbPath, root, summary, ref blobBuffer);
             if (decoded is null)
             {
@@ -242,7 +240,7 @@ public sealed class AntigravitySyncJob : IDisposable
                 ? cursor.SafeCompletedStepIndex
                 : -1;
 
-            toUpsert.Add(new LedgerConversationEntry(sig, decoded, skipStepsUpTo));
+            (toUpsert ??= []).Add(new LedgerConversationEntry(sig, decoded, skipStepsUpTo));
             _cursors[conversationId] = new LedgerSyncCursor(
                 sig,
                 decoded.Title,
@@ -252,22 +250,22 @@ public sealed class AntigravitySyncJob : IDisposable
                 safeCompletedStepIndex);
         }
 
-        if (toUpsert.Count > 0)
+        if (toUpsert is { Count: > 0 })
         {
             _ledger.UpsertBatch(toUpsert);
         }
 
-        if (titleUpdates.Count > 0)
+        if (titleUpdates is { Count: > 0 })
         {
             _ledger.UpdateTitles(titleUpdates);
         }
 
-        if (toUpsert.Count >= 10)
+        if (toUpsert is { Count: >= 10 })
         {
             GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
         }
 
-        return toUpsert.Count > 0 || titleUpdates.Count > 0;
+        return toUpsert is { Count: > 0 } || titleUpdates is { Count: > 0 };
     }
 
     internal static SqliteConnection OpenReadOnly(string dbPath)
@@ -342,31 +340,66 @@ public sealed class AntigravitySyncJob : IDisposable
         return false;
     }
 
-    private void LoadSummaryDatabase(
+    private Dictionary<string, SummaryEntry> LoadSummariesAcrossRoots(
+        IReadOnlyList<AntigravityDataRoot> roots,
+        out byte[]? blobBuffer)
+    {
+        blobBuffer = null;
+        Dictionary<string, SummaryEntry>? singleRootMap = null;
+        Dictionary<string, SummaryEntry>? merged = null;
+
+        for (var i = 0; i < roots.Count; i++)
+        {
+            var entries = LoadSummaryDatabase(roots[i], ref blobBuffer);
+            if (entries is null || entries.Count == 0)
+            {
+                continue;
+            }
+
+            if (singleRootMap is null && merged is null)
+            {
+                singleRootMap = entries;
+                continue;
+            }
+
+            if (merged is null)
+            {
+                merged = new Dictionary<string, SummaryEntry>(singleRootMap!, StringComparer.OrdinalIgnoreCase);
+                singleRootMap = null;
+            }
+
+            foreach (var (id, entry) in entries)
+            {
+                if (!merged.TryGetValue(id, out var existing) || entry.LastModifiedAt > existing.LastModifiedAt)
+                {
+                    merged[id] = entry;
+                }
+            }
+        }
+
+        return merged ?? singleRootMap ?? EmptySummaries;
+    }
+
+    private static readonly Dictionary<string, SummaryEntry> EmptySummaries = new(StringComparer.OrdinalIgnoreCase);
+
+    private Dictionary<string, SummaryEntry>? LoadSummaryDatabase(
         AntigravityDataRoot root,
-        Dictionary<string, SummaryEntry> target,
-        ref byte[] blobBuffer)
+        ref byte[]? blobBuffer)
     {
         var path = root.SummaryDatabasePath;
         if (!File.Exists(path))
         {
-            return;
+            return null;
         }
 
-        // 文件签名未变化时直接复用缓存，避免周期性重复打开与全表扫描 conversation_summaries.db
+        // 文件签名未变化时直接复用缓存，零 SQLite 打开与字典复制开销
         var sig = ComputeFileSignature(path);
         if (_summaryDbCache.TryGetValue(path, out var cached) && cached.Signature == sig)
         {
-            foreach (var (id, entry) in cached.Entries)
-            {
-                if (!target.TryGetValue(id, out var existing) || entry.LastModifiedAt > existing.LastModifiedAt)
-                {
-                    target[id] = entry;
-                }
-            }
-            return;
+            return cached.Entries;
         }
 
+        blobBuffer ??= new byte[8192];
         var localEntries = new Dictionary<string, SummaryEntry>(StringComparer.OrdinalIgnoreCase);
         using var conn = OpenReadOnly(path);
         using var cmd = conn.CreateCommand();
@@ -405,15 +438,11 @@ public sealed class AntigravitySyncJob : IDisposable
             var workspacePath = AntigravityProtoDecoder.ExtractPrimaryWorkspacePath(workspaceRaw);
             var lastMod = blobLastMod != default ? blobLastMod : ParseSqliteDateTime(lastModRaw);
 
-            var entry = new SummaryEntry(title, workspacePath, lastMod);
-            localEntries[id] = entry;
-            if (!target.TryGetValue(id, out var existing) || lastMod > existing.LastModifiedAt)
-            {
-                target[id] = entry;
-            }
+            localEntries[id] = new SummaryEntry(title, workspacePath, lastMod);
         }
 
         _summaryDbCache[path] = (sig, localEntries);
+        return localEntries;
     }
 
     private static ConversationUsageRecord? ReadSingleConversation(
@@ -547,15 +576,16 @@ public sealed class AntigravitySyncJob : IDisposable
             var streamSec = gm?.StreamingDurationSec;
             var isComplete = isDone && totalDurationSec is > 0;
 
-            var validTiming = isComplete
-                && totalDurationSec!.Value >= MinSpeedDurationSeconds
-                && (!ttftSec.HasValue || ttftSec.Value <= totalDurationSec.Value + 0.01);
-
-            double? tokPerSec = validTiming ? usage.OutputTokens / totalDurationSec!.Value : null;
-            var speedEligible = validTiming && !isCompaction && usage.OutputTokens >= MinMeanOutputTokens;
+            var tokPerSec = UsageAggregator.ComputeDecodeTokPerSec(
+                isCompaction,
+                isComplete,
+                usage.OutputTokens,
+                totalDurationSec,
+                ttftSec);
+            var speedEligible = tokPerSec.HasValue;
 
             double? streamTokPerSec = isComplete
-                && streamSec is >= MinSpeedDurationSeconds
+                && streamSec is >= MinStreamDurationSeconds
                 && streamSec.Value <= totalDurationSec!.Value + 0.01
                 && (!ttftSec.HasValue || ttftSec.Value <= totalDurationSec.Value + 0.01)
                 ? usage.OutputTokens / streamSec.Value

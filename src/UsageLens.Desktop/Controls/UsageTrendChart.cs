@@ -36,10 +36,21 @@ public sealed class UsageTrendChart : Control
     };
 
     private int _hoveredIndex = -1;
+    private TrendRenderCache? _renderCache;
+    private FormattedText? _emptyText;
 
     static UsageTrendChart()
     {
         AffectsRender<UsageTrendChart>(BucketsProperty);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == BucketsProperty)
+        {
+            _renderCache = null;
+        }
     }
 
     public IReadOnlyList<TrendBucket>? Buckets
@@ -112,13 +123,12 @@ public sealed class UsageTrendChart : Control
             return;
         }
 
-        var typeface = ChartTheme.UiTypeface;
-        var monoTypeface = ChartTheme.MonoTypeface;
         var buckets = Buckets;
 
         if (buckets is null || buckets.Count == 0)
         {
-            var emptyText = new FormattedText("暂无趋势数据", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, AxisTextBrush);
+            _renderCache = null;
+            var emptyText = _emptyText ??= new FormattedText("暂无趋势数据", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, ChartTheme.UiTypeface, 12, AxisTextBrush);
             context.DrawText(emptyText, new Point((bounds.Width - emptyText.Width) / 2, (bounds.Height - emptyText.Height) / 2));
             return;
         }
@@ -135,6 +145,16 @@ public sealed class UsageTrendChart : Control
             return;
         }
 
+        var cache = _renderCache;
+        if (cache is null
+            || !ReferenceEquals(cache.Buckets, buckets)
+            || Math.Abs(cache.Width - bounds.Width) > 0.5
+            || Math.Abs(cache.Height - bounds.Height) > 0.5)
+        {
+            cache = BuildRenderCache(buckets, bounds.Width, bounds.Height, leftPad, topPad, plotW, plotH);
+            _renderCache = cache;
+        }
+
         // 虚线横向与纵向网格
         for (var i = 0; i <= 3; i++)
         {
@@ -147,6 +167,40 @@ public sealed class UsageTrendChart : Control
             context.DrawLine(DashedGridPen, new Point(x, topPad), new Point(x, topPad + plotH));
         }
 
+        if (cache.PeakText is not null)
+        {
+            context.FillRectangle(PeakBadgeBg, cache.PeakPillRect, 6f);
+            context.DrawText(cache.PeakText, cache.PeakTextPos);
+        }
+
+        context.DrawGeometry(AreaBrush, null, cache.AreaGeo);
+        context.DrawGeometry(null, LinePen, cache.LineGeo);
+
+        // 悬停十字线与焦点圆点
+        if (_hoveredIndex >= 0 && _hoveredIndex < cache.Points.Length)
+        {
+            var hp = cache.Points[_hoveredIndex];
+            context.DrawLine(CrosshairPen, new Point(hp.X, topPad), new Point(hp.X, cache.BaseY));
+            context.DrawEllipse(AccentBrush, DotHaloPen, hp, 4.5, 4.5);
+        }
+
+        for (var i = 0; i < cache.XLabels.Length; i++)
+        {
+            var (txt, pos) = cache.XLabels[i];
+            context.DrawText(txt, pos);
+        }
+    }
+
+    private static TrendRenderCache BuildRenderCache(
+        IReadOnlyList<TrendBucket> buckets,
+        double width,
+        double height,
+        double leftPad,
+        double topPad,
+        double plotW,
+        double plotH)
+    {
+        var typeface = ChartTheme.UiTypeface;
         var peakIdx = 0;
         var maxVal = 0L;
         for (var i = 0; i < buckets.Count; i++)
@@ -159,17 +213,19 @@ public sealed class UsageTrendChart : Control
         }
         var scaleMax = Math.Max(1L, maxVal);
 
-        // 右上角峰值浮标胶囊（对应原版「峰值 10:00 · 2494.49万」）
+        FormattedText? peakText = null;
+        Rect peakPillRect = default;
+        Point peakTextPos = default;
         if (maxVal > 0)
         {
             var peakLabel = $"峰值 {buckets[peakIdx].Label} · {UsageFormatters.FormatTokensCompact(maxVal)}";
-            var peakText = new FormattedText(peakLabel, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, PeakBadgeText);
+            peakText = new FormattedText(peakLabel, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, PeakBadgeText);
             var pillW = peakText.Width + 14;
             var pillH = peakText.Height + 6;
             var pillX = leftPad + plotW - pillW;
-            var pillY = 2.0;
-            context.FillRectangle(PeakBadgeBg, new Rect(pillX, pillY, pillW, pillH), 6f);
-            context.DrawText(peakText, new Point(pillX + 7, pillY + 3));
+            const double pillY = 2.0;
+            peakPillRect = new Rect(pillX, pillY, pillW, pillH);
+            peakTextPos = new Point(pillX + 7, pillY + 3);
         }
 
         var count = buckets.Count;
@@ -183,7 +239,6 @@ public sealed class UsageTrendChart : Control
 
         var baseY = topPad + plotH;
 
-        // 构建平滑三次贝塞尔路径（单调保形，避免过冲到基线以下）
         var lineGeo = new StreamGeometry();
         var areaGeo = new StreamGeometry();
         using (var lg = lineGeo.Open())
@@ -207,25 +262,29 @@ public sealed class UsageTrendChart : Control
             lg.EndFigure(false);
         }
 
-        context.DrawGeometry(AreaBrush, null, areaGeo);
-        context.DrawGeometry(null, LinePen, lineGeo);
-
-        // 悬停十字线与焦点圆点
-        if (_hoveredIndex >= 0 && _hoveredIndex < count)
-        {
-            var hp = pts[_hoveredIndex];
-            context.DrawLine(CrosshairPen, new Point(hp.X, topPad), new Point(hp.X, baseY));
-            context.DrawEllipse(AccentBrush, DotHaloPen, hp, 4.5, 4.5);
-        }
-
-        // X 轴标签（稀疏均匀分布）
         var labelCount = Math.Min(count, Math.Max(2, (int)(plotW / 92)));
+        var xLabels = new (FormattedText Text, Point Pos)[labelCount];
         for (var k = 0; k < labelCount; k++)
         {
             var idx = labelCount == 1 ? 0 : (int)Math.Round((double)k / (labelCount - 1) * (count - 1));
-            var txt = new FormattedText(buckets[idx].Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, AxisTextBrush);
+            var txt = new FormattedText(buckets[idx].Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
             var tx = Math.Clamp(pts[idx].X - txt.Width / 2, leftPad, leftPad + plotW - txt.Width);
-            context.DrawText(txt, new Point(tx, baseY + 6));
+            xLabels[k] = (txt, new Point(tx, baseY + 6));
         }
+
+        return new TrendRenderCache(buckets, width, height, baseY, pts, lineGeo, areaGeo, peakText, peakPillRect, peakTextPos, xLabels);
     }
+
+    private sealed record TrendRenderCache(
+        IReadOnlyList<TrendBucket> Buckets,
+        double Width,
+        double Height,
+        double BaseY,
+        Point[] Points,
+        StreamGeometry LineGeo,
+        StreamGeometry AreaGeo,
+        FormattedText? PeakText,
+        Rect PeakPillRect,
+        Point PeakTextPos,
+        (FormattedText Text, Point Pos)[] XLabels);
 }

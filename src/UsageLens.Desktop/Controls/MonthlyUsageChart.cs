@@ -26,10 +26,20 @@ public sealed class MonthlyUsageChart : Control
     private static readonly IBrush HoverColumnBg = new SolidColorBrush(Color.FromArgb(14, 37, 99, 235));
 
     private int _hoveredIndex = -1;
+    private MonthlyRenderCache? _renderCache;
 
     static MonthlyUsageChart()
     {
         AffectsRender<MonthlyUsageChart>(BucketsProperty);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == BucketsProperty)
+        {
+            _renderCache = null;
+        }
     }
 
     public IReadOnlyList<MonthlyUsageBucket>? Buckets
@@ -127,24 +137,91 @@ public sealed class MonthlyUsageChart : Control
         var buckets = Buckets;
         if (buckets is null || buckets.Count == 0)
         {
+            _renderCache = null;
             return;
         }
 
+        var now = DateTime.Now;
+        var cache = _renderCache;
+        if (cache is null
+            || !ReferenceEquals(cache.Buckets, buckets)
+            || cache.CurrentYear != now.Year
+            || cache.CurrentMonth != now.Month
+            || Math.Abs(cache.Width - bounds.Width) > 0.5
+            || Math.Abs(cache.Height - bounds.Height) > 0.5)
+        {
+            cache = BuildRenderCache(buckets, now.Year, now.Month, bounds.Width, bounds.Height);
+            _renderCache = cache;
+        }
+
+        for (var i = 0; i < cache.Columns.Length; i++)
+        {
+            var col = cache.Columns[i];
+            if (i == _hoveredIndex)
+            {
+                context.FillRectangle(HoverColumnBg, col.HoverRect, 8f);
+            }
+
+            if (col.Segments.Length > 0)
+            {
+                for (var s = 0; s < col.Segments.Length; s++)
+                {
+                    var seg = col.Segments[s];
+                    context.FillRectangle(seg.Brush, seg.Rect, seg.Radius);
+                }
+
+                if (col.TopLabel is not null)
+                {
+                    context.DrawText(col.TopLabel, col.TopLabelPos);
+                }
+            }
+            else if (col.EmptyDotCenter is { } dot)
+            {
+                context.DrawEllipse(EmptyDotBrush, null, dot, 1.6, 1.6);
+            }
+
+            if (col.CurrentMonthPillRect is { } pillRect)
+            {
+                context.FillRectangle(CurrentMonthPillBg, pillRect, 5f);
+            }
+            context.DrawText(col.MonthText, col.MonthTextPos);
+
+            if (col.TokText is not null)
+            {
+                context.DrawText(col.TokText, col.TokTextPos);
+            }
+        }
+    }
+
+    private static MonthlyRenderCache BuildRenderCache(
+        IReadOnlyList<MonthlyUsageBucket> buckets,
+        int currentYear,
+        int currentMonth,
+        double width,
+        double height)
+    {
         var typeface = ChartTheme.UiTypeface;
         var boldTypeface = ChartTheme.BoldTypeface;
-        var monoTypeface = ChartTheme.MonoTypeface;
 
         const double padX = 8;
         const double topPad = 20;
         const double bottomPad = 38;
-        var plotW = bounds.Width - padX * 2;
-        var plotH = Math.Max(24, bounds.Height - topPad - bottomPad);
+        var plotW = width - padX * 2;
+        var plotH = Math.Max(24, height - topPad - bottomPad);
         var baseY = topPad + plotH;
 
-        var maxTokens = Math.Max(1L, buckets.Max(static b => b.TotalTokens));
-        var now = DateTime.Now;
+        var maxTokens = 1L;
+        for (var i = 0; i < buckets.Count; i++)
+        {
+            if (buckets[i].TotalTokens > maxTokens)
+            {
+                maxTokens = buckets[i].TotalTokens;
+            }
+        }
+
         var slotW = plotW / buckets.Count;
         var barW = Math.Clamp(slotW * 0.42, 12, 22);
+        var columns = new MonthlyColumnCache[buckets.Count];
 
         for (var i = 0; i < buckets.Count; i++)
         {
@@ -152,20 +229,21 @@ public sealed class MonthlyUsageChart : Control
             var slotX = padX + i * slotW;
             var centerX = slotX + slotW / 2.0;
             var barX = centerX - barW / 2.0;
-            var isHovered = i == _hoveredIndex;
-            var isCurrentMonth = b.Year == now.Year && b.Month == now.Month;
+            var isCurrentMonth = b.Year == currentYear && b.Month == currentMonth;
+            var hoverRect = new Rect(slotX + 1, 2, slotW - 2, height - 4);
 
-            if (isHovered)
-            {
-                context.FillRectangle(HoverColumnBg, new Rect(slotX + 1, 2, slotW - 2, bounds.Height - 4), 8f);
-            }
+            BarSegmentCache[] segments;
+            FormattedText? topLabel = null;
+            Point topLabelPos = default;
+            Point? emptyDotCenter = null;
 
             if (b.TotalTokens > 0)
             {
                 var totalH = Math.Max(6.0, (double)b.TotalTokens / maxTokens * plotH);
                 var barTop = baseY - totalH;
-
+                var segList = new List<BarSegmentCache>(b.TopModels.Count);
                 var cursorY = baseY;
+
                 for (var sIdx = 0; sIdx < b.TopModels.Count; sIdx++)
                 {
                     var slice = b.TopModels[sIdx];
@@ -178,27 +256,20 @@ public sealed class MonthlyUsageChart : Control
                     var segTop = Math.Max(barTop, cursorY - segH);
                     var drawH = Math.Max(1.5, cursorY - segTop);
                     var radius = sIdx == b.TopModels.Count - 1 ? 3f : 0f;
-                    context.FillRectangle(ChartTheme.GetBrush(slice.ColorHex), new Rect(barX, segTop, barW, drawH + 0.5), radius);
+                    segList.Add(new BarSegmentCache(ChartTheme.GetBrush(slice.ColorHex), new Rect(barX, segTop, barW, drawH + 0.5), radius));
                     cursorY = segTop;
                 }
 
-                // 顶部调用次数微标
-                var topLabel = new FormattedText(
-                    $"{b.CallCount}次",
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    monoTypeface,
-                    9.5,
-                    SubValueBrush);
-                context.DrawText(topLabel, new Point(centerX - topLabel.Width / 2, Math.Max(2, barTop - topLabel.Height - 3)));
+                segments = [.. segList];
+                topLabel = new FormattedText($"{b.CallCount}次", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 9.5, SubValueBrush);
+                topLabelPos = new Point(centerX - topLabel.Width / 2, Math.Max(2, barTop - topLabel.Height - 3));
             }
             else
             {
-                // 空月居中微圆点（与原版一致）
-                context.DrawEllipse(EmptyDotBrush, null, new Point(centerX, baseY - 3), 1.6, 1.6);
+                segments = [];
+                emptyDotCenter = new Point(centerX, baseY - 3);
             }
 
-            // 月份标签（当月带蓝色胶囊底）
             var monthText = new FormattedText(
                 b.Label,
                 CultureInfo.InvariantCulture,
@@ -208,28 +279,46 @@ public sealed class MonthlyUsageChart : Control
                 isCurrentMonth ? CurrentMonthText : AxisTextBrush);
 
             var labelY = baseY + 6;
-            if (isCurrentMonth)
-            {
-                var pillW = monthText.Width + 10;
-                var pillH = monthText.Height + 3;
-                context.FillRectangle(CurrentMonthPillBg, new Rect(centerX - pillW / 2, labelY - 1.5, pillW, pillH), 5f);
-            }
-            context.DrawText(monthText, new Point(centerX - monthText.Width / 2, labelY));
+            Rect? pillRect = isCurrentMonth
+                ? new Rect(centerX - (monthText.Width + 10) / 2, labelY - 1.5, monthText.Width + 10, monthText.Height + 3)
+                : null;
+            var monthTextPos = new Point(centerX - monthText.Width / 2, labelY);
 
-            // 底部 Token 总量（有数据的月份显示，千万级省略小数位避免 12 列拥挤粘连）
+            FormattedText? tokText = null;
+            Point tokTextPos = default;
             if (b.TotalTokens > 0)
             {
-                var tokText = new FormattedText(
-                    FormatMonthlyTokens(b.TotalTokens),
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    monoTypeface,
-                    8.5,
-                    SubValueBrush);
-                context.DrawText(tokText, new Point(centerX - tokText.Width / 2, labelY + monthText.Height + 3));
+                tokText = new FormattedText(FormatMonthlyTokens(b.TotalTokens), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 8.5, SubValueBrush);
+                tokTextPos = new Point(centerX - tokText.Width / 2, labelY + monthText.Height + 3);
             }
+
+            columns[i] = new MonthlyColumnCache(hoverRect, segments, topLabel, topLabelPos, emptyDotCenter, monthText, monthTextPos, pillRect, tokText, tokTextPos);
         }
+
+        return new MonthlyRenderCache(buckets, currentYear, currentMonth, width, height, columns);
     }
+
+    private readonly record struct BarSegmentCache(IBrush Brush, Rect Rect, float Radius);
+
+    private sealed record MonthlyColumnCache(
+        Rect HoverRect,
+        BarSegmentCache[] Segments,
+        FormattedText? TopLabel,
+        Point TopLabelPos,
+        Point? EmptyDotCenter,
+        FormattedText MonthText,
+        Point MonthTextPos,
+        Rect? CurrentMonthPillRect,
+        FormattedText? TokText,
+        Point TokTextPos);
+
+    private sealed record MonthlyRenderCache(
+        IReadOnlyList<MonthlyUsageBucket> Buckets,
+        int CurrentYear,
+        int CurrentMonth,
+        double Width,
+        double Height,
+        MonthlyColumnCache[] Columns);
 
     private static string FormatMonthlyTokens(long tokens)
     {

@@ -4,51 +4,16 @@ using UsageLens.Core.Models;
 
 namespace UsageLens.Core.Storage;
 
-public readonly record struct SourceFileSignature(long MainLength, long MainTicks, long WalLength, long WalTicks);
-
-public sealed record ConversationLedgerHeader(
-    string ConversationId,
-    string Title,
-    string WorkspacePath,
-    string WorkspaceName,
-    DateTimeOffset LastModifiedAt,
-    int CallCount,
-    long InputTokens,
-    long CacheReadTokens,
-    long OutputTokens,
-    long ThinkingTokens,
-    long ResponseTokens,
-    long PeakContextTokens,
-    double? AvgTokPerSec,
-    double? AvgTtftSec)
-{
-    public long TotalTokens => InputTokens + CacheReadTokens + OutputTokens;
-    public long TotalPromptTokens => InputTokens + CacheReadTokens;
-    public double? CacheHitPercent => TotalPromptTokens > 0
-        ? (double)CacheReadTokens / TotalPromptTokens * 100.0
-        : null;
-}
-
-internal sealed record LedgerSyncCursor(
-    SourceFileSignature Signature,
-    string Title,
-    bool HasBreakdown,
-    int SyncedStepCount,
-    long SyncedTotalTokens,
-    int SafeCompletedStepIndex);
-
-internal sealed record LedgerConversationEntry(
-    SourceFileSignature Signature,
-    ConversationUsageRecord Record,
-    int SkipStepsUpToIndex);
-
 /// <summary>
 /// UsageLens 独立计量账本（~/Library/Application Support/UsageLens/ledger.db）。
-/// 写侧仅由 AntigravitySyncJob 增量 upsert；读侧支持按时间窗索引查询，无需在内存常驻全量历史步骤。
+/// 本文件负责连接管理、写侧增量 upsert 与公共行映射；只读查询位于 UsageLedgerStore.Queries.cs，
+/// 建表与版本迁移位于 LedgerSchemaMigrator.cs。
 /// </summary>
-public sealed class UsageLedgerStore
+public sealed partial class UsageLedgerStore
 {
     private readonly string _dbPath;
+    private readonly string _readOnlyConnectionString;
+    private readonly string _readWriteConnectionString;
     private readonly Lock _schemaLock = new();
     private volatile bool _schemaReady;
 
@@ -62,6 +27,20 @@ public sealed class UsageLedgerStore
         _dbPath = string.IsNullOrWhiteSpace(customDbPath)
             ? ResolveDefaultLedgerPath()
             : customDbPath;
+        _readOnlyConnectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = _dbPath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private,
+            Pooling = false
+        }.ToString();
+        _readWriteConnectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = _dbPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Private,
+            Pooling = false
+        }.ToString();
     }
 
     public string DatabasePath => _dbPath;
@@ -77,17 +56,12 @@ public sealed class UsageLedgerStore
     internal Dictionary<string, LedgerSyncCursor> LoadSyncCursors()
     {
         var map = new Dictionary<string, LedgerSyncCursor>(StringComparer.OrdinalIgnoreCase);
-        if (!File.Exists(_dbPath))
+        if (!EnsureReadableSchema())
         {
             return map;
         }
 
         using var conn = OpenReadOnly();
-        if (!TableExists(conn, "conversations"))
-        {
-            return map;
-        }
-
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT c.conversation_id, c.title,
@@ -138,7 +112,7 @@ public sealed class UsageLedgerStore
         }
 
         using var conn = OpenReadWrite();
-        EnsureSchema(conn);
+        EnsureWritableSchema(conn);
         using var tx = conn.BeginTransaction();
 
         using var convCmd = conn.CreateCommand();
@@ -149,13 +123,19 @@ public sealed class UsageLedgerStore
                 last_modified_ticks,
                 source_main_len, source_main_ticks, source_wal_len, source_wal_ticks,
                 bd_est, bd_max, bd_assist, bd_tool, bd_user, bd_sub, bd_ckpt,
-                bd_sys_prompt, bd_sys_tools, bd_mcp, bd_skills, bd_rules
+                bd_sys_prompt, bd_sys_tools, bd_mcp, bd_skills, bd_rules,
+                call_count, input_tokens, cache_read_tokens, output_tokens,
+                thinking_tokens, response_tokens, peak_ctx_tokens,
+                avg_tok_per_sec, avg_ttft_sec
             ) VALUES (
                 $id, $title, $wp, $wn, $prod,
                 $lastMod,
                 $ml, $mt, $wl, $wt,
                 $bdEst, $bdMax, $bdAssist, $bdTool, $bdUser, $bdSub, $bdCkpt,
-                $bdSysPrompt, $bdSysTools, $bdMcp, $bdSkills, $bdRules
+                $bdSysPrompt, $bdSysTools, $bdMcp, $bdSkills, $bdRules,
+                $calls, $inTok, $caTok, $outTok,
+                $thTok, $resTok, $peakCtx,
+                $avgTps, $avgTtft
             )
             ON CONFLICT(conversation_id) DO UPDATE SET
                 title = excluded.title,
@@ -178,7 +158,16 @@ public sealed class UsageLedgerStore
                 bd_sys_tools = COALESCE(excluded.bd_sys_tools, conversations.bd_sys_tools),
                 bd_mcp = COALESCE(excluded.bd_mcp, conversations.bd_mcp),
                 bd_skills = COALESCE(excluded.bd_skills, conversations.bd_skills),
-                bd_rules = COALESCE(excluded.bd_rules, conversations.bd_rules)
+                bd_rules = COALESCE(excluded.bd_rules, conversations.bd_rules),
+                call_count = excluded.call_count,
+                input_tokens = excluded.input_tokens,
+                cache_read_tokens = excluded.cache_read_tokens,
+                output_tokens = excluded.output_tokens,
+                thinking_tokens = excluded.thinking_tokens,
+                response_tokens = excluded.response_tokens,
+                peak_ctx_tokens = excluded.peak_ctx_tokens,
+                avg_tok_per_sec = excluded.avg_tok_per_sec,
+                avg_ttft_sec = excluded.avg_ttft_sec
             """;
 
         var pId = convCmd.Parameters.Add("$id", SqliteType.Text);
@@ -203,6 +192,15 @@ public sealed class UsageLedgerStore
         var pBdMcp = convCmd.Parameters.Add("$bdMcp", SqliteType.Integer);
         var pBdSkills = convCmd.Parameters.Add("$bdSkills", SqliteType.Integer);
         var pBdRules = convCmd.Parameters.Add("$bdRules", SqliteType.Integer);
+        var pCalls = convCmd.Parameters.Add("$calls", SqliteType.Integer);
+        var pInTok = convCmd.Parameters.Add("$inTok", SqliteType.Integer);
+        var pCaTok = convCmd.Parameters.Add("$caTok", SqliteType.Integer);
+        var pOutTok = convCmd.Parameters.Add("$outTok", SqliteType.Integer);
+        var pThTok = convCmd.Parameters.Add("$thTok", SqliteType.Integer);
+        var pResTok = convCmd.Parameters.Add("$resTok", SqliteType.Integer);
+        var pPeakCtx = convCmd.Parameters.Add("$peakCtx", SqliteType.Integer);
+        var pAvgTps = convCmd.Parameters.Add("$avgTps", SqliteType.Real);
+        var pAvgTtft = convCmd.Parameters.Add("$avgTtft", SqliteType.Real);
 
         using var stepCmd = conn.CreateCommand();
         stepCmd.Transaction = tx;
@@ -250,11 +248,15 @@ public sealed class UsageLedgerStore
         var sSTps = stepCmd.Parameters.Add("$sTps", SqliteType.Real);
         var sElig = stepCmd.Parameters.Add("$elig", SqliteType.Integer);
 
+        List<double>? speedScratch = null;
+
         for (var i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
             var rec = entry.Record;
             var sig = entry.Signature;
+            var bd = rec.LatestContextBreakdown;
+            var summary = SummarizeConversationSteps(rec.Steps, ref speedScratch);
 
             pId.Value = rec.ConversationId;
             pTitle.Value = rec.Title;
@@ -267,36 +269,28 @@ public sealed class UsageLedgerStore
             pWl.Value = sig.WalLength;
             pWt.Value = sig.WalTicks;
 
-            if (rec.LatestContextBreakdown is { } bd)
-            {
-                pBdEst.Value = bd.EstimatedContextTokens;
-                pBdMax.Value = bd.MaxContextTokens;
-                pBdAssist.Value = bd.AssistantTokens;
-                pBdTool.Value = bd.ToolResultsTokens;
-                pBdUser.Value = bd.UserInputTokens;
-                pBdSub.Value = bd.SubagentTokens;
-                pBdCkpt.Value = bd.CheckpointTokens;
-                pBdSysPrompt.Value = bd.SystemPromptTokens;
-                pBdSysTools.Value = bd.SystemToolsTokens;
-                pBdMcp.Value = bd.McpToolsTokens;
-                pBdSkills.Value = bd.SkillsTokens;
-                pBdRules.Value = bd.UserRulesTokens;
-            }
-            else
-            {
-                pBdEst.Value = DBNull.Value;
-                pBdMax.Value = DBNull.Value;
-                pBdAssist.Value = DBNull.Value;
-                pBdTool.Value = DBNull.Value;
-                pBdUser.Value = DBNull.Value;
-                pBdSub.Value = DBNull.Value;
-                pBdCkpt.Value = DBNull.Value;
-                pBdSysPrompt.Value = DBNull.Value;
-                pBdSysTools.Value = DBNull.Value;
-                pBdMcp.Value = DBNull.Value;
-                pBdSkills.Value = DBNull.Value;
-                pBdRules.Value = DBNull.Value;
-            }
+            pBdEst.Value = DbValue(bd?.EstimatedContextTokens);
+            pBdMax.Value = DbValue(bd?.MaxContextTokens);
+            pBdAssist.Value = DbValue(bd?.AssistantTokens);
+            pBdTool.Value = DbValue(bd?.ToolResultsTokens);
+            pBdUser.Value = DbValue(bd?.UserInputTokens);
+            pBdSub.Value = DbValue(bd?.SubagentTokens);
+            pBdCkpt.Value = DbValue(bd?.CheckpointTokens);
+            pBdSysPrompt.Value = DbValue(bd?.SystemPromptTokens);
+            pBdSysTools.Value = DbValue(bd?.SystemToolsTokens);
+            pBdMcp.Value = DbValue(bd?.McpToolsTokens);
+            pBdSkills.Value = DbValue(bd?.SkillsTokens);
+            pBdRules.Value = DbValue(bd?.UserRulesTokens);
+
+            pCalls.Value = summary.CallCount;
+            pInTok.Value = summary.InputTokens;
+            pCaTok.Value = summary.CacheReadTokens;
+            pOutTok.Value = summary.OutputTokens;
+            pThTok.Value = summary.ThinkingTokens;
+            pResTok.Value = summary.ResponseTokens;
+            pPeakCtx.Value = summary.PeakContextTokens;
+            pAvgTps.Value = DbValue(summary.AvgTokPerSec);
+            pAvgTtft.Value = DbValue(summary.AvgTtftSec);
 
             convCmd.ExecuteNonQuery();
 
@@ -325,11 +319,11 @@ public sealed class UsageLedgerStore
                 sRes.Value = st.ResponseTokens;
                 sEst.Value = st.EstimatedContextTokens;
                 sMax.Value = st.MaxContextTokens;
-                sDur.Value = st.TotalDurationSec.HasValue ? st.TotalDurationSec.Value : DBNull.Value;
-                sTtft.Value = st.TtftSec.HasValue ? st.TtftSec.Value : DBNull.Value;
-                sSDur.Value = st.StreamDurationSec.HasValue ? st.StreamDurationSec.Value : DBNull.Value;
-                sTps.Value = st.TokPerSec.HasValue ? st.TokPerSec.Value : DBNull.Value;
-                sSTps.Value = st.StreamTokPerSec.HasValue ? st.StreamTokPerSec.Value : DBNull.Value;
+                sDur.Value = DbValue(st.TotalDurationSec);
+                sTtft.Value = DbValue(st.TtftSec);
+                sSDur.Value = DbValue(st.StreamDurationSec);
+                sTps.Value = DbValue(st.TokPerSec);
+                sSTps.Value = DbValue(st.StreamTokPerSec);
                 sElig.Value = st.SpeedSampleEligible ? 1 : 0;
 
                 stepCmd.ExecuteNonQuery();
@@ -347,7 +341,7 @@ public sealed class UsageLedgerStore
         }
 
         using var conn = OpenReadWrite();
-        EnsureSchema(conn);
+        EnsureWritableSchema(conn);
         using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -365,423 +359,61 @@ public sealed class UsageLedgerStore
         tx.Commit();
     }
 
-    /// <summary>
-    /// 按 UTC 时间窗利用 created_ticks 索引按需加载会话与步骤，避免常驻全量历史数据。
-    /// </summary>
-    public IReadOnlyList<ConversationUsageRecord> QueryConversationsInWindow(long? startUtcTicks, long? endUtcTicks)
-    {
-        if (!File.Exists(_dbPath))
-        {
-            return [];
-        }
-
-        using var conn = OpenReadOnly();
-        if (!TableExists(conn, "model_steps"))
-        {
-            return [];
-        }
-
-        var stringPool = new Dictionary<string, string>(StringComparer.Ordinal);
-        var stepsByConv = new Dictionary<string, List<ModelCallStep>>(StringComparer.OrdinalIgnoreCase);
-
-        using (var stepCmd = conn.CreateCommand())
-        {
-            stepCmd.CommandText = """
-                SELECT conversation_id, step_index, turn_index, created_ticks,
-                       model_key, model_display_name, step_type, step_status,
-                       is_compaction, is_complete,
-                       input_tokens, cache_read_tokens, output_tokens, thinking_tokens, response_tokens,
-                       est_ctx_tokens, max_ctx_tokens,
-                       total_duration_sec, ttft_sec, stream_duration_sec, tok_per_sec, stream_tok_per_sec,
-                       speed_eligible
-                FROM model_steps
-                WHERE ($start IS NULL OR created_ticks >= $start)
-                  AND ($end IS NULL OR created_ticks < $end)
-                ORDER BY conversation_id ASC, step_index ASC
-                """;
-            stepCmd.Parameters.AddWithValue("$start", startUtcTicks.HasValue ? startUtcTicks.Value : DBNull.Value);
-            stepCmd.Parameters.AddWithValue("$end", endUtcTicks.HasValue ? endUtcTicks.Value : DBNull.Value);
-
-            using var reader = stepCmd.ExecuteReader();
-            while (reader.Read())
-            {
-                var convId = Intern(stringPool, reader.GetString(0));
-                if (!stepsByConv.TryGetValue(convId, out var list))
-                {
-                    list = [];
-                    stepsByConv[convId] = list;
-                }
-
-                list.Add(ReadStep(reader, convId, stringPool));
-            }
-        }
-
-        if (stepsByConv.Count == 0)
-        {
-            return [];
-        }
-
-        var records = new List<ConversationUsageRecord>(stepsByConv.Count);
-        using (var convCmd = conn.CreateCommand())
-        {
-            convCmd.CommandText = """
-                SELECT conversation_id, title, workspace_path, workspace_name, product_name,
-                       last_modified_ticks,
-                       bd_est, bd_max, bd_assist, bd_tool, bd_user, bd_sub, bd_ckpt,
-                       bd_sys_prompt, bd_sys_tools, bd_mcp, bd_skills, bd_rules
-                FROM conversations
-                """;
-            using var reader = convCmd.ExecuteReader();
-            while (reader.Read())
-            {
-                var convId = reader.GetString(0);
-                if (!stepsByConv.TryGetValue(convId, out var steps))
-                {
-                    continue;
-                }
-
-                records.Add(ReadConversationHeaderWithSteps(reader, Intern(stringPool, convId), steps, stringPool));
-            }
-        }
-
-        records.Sort(static (a, b) => b.LastModifiedAt.CompareTo(a.LastModifiedAt));
-        return records;
-    }
-
-    public IReadOnlyList<int> QueryAvailableYears()
-    {
-        var years = new HashSet<int> { DateTimeOffset.Now.Year };
-        if (!File.Exists(_dbPath))
-        {
-            return [.. years];
-        }
-
-        using var conn = OpenReadOnly();
-        if (!TableExists(conn, "model_steps"))
-        {
-            return [.. years];
-        }
-
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT created_ticks FROM model_steps";
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var y = new DateTimeOffset(reader.GetInt64(0), TimeSpan.Zero).ToLocalTime().Year;
-            if (y is >= 2020 and <= 2100)
-            {
-                years.Add(y);
-            }
-        }
-
-        var list = new List<int>(years);
-        list.Sort(static (a, b) => b.CompareTo(a));
-        return list;
-    }
-
-    public IReadOnlyList<MonthlyUsageBucket> QueryMonthlySeries(int year)
-    {
-        var yearStartLocal = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Local);
-        var yearEndLocal = new DateTime(year + 1, 1, 1, 0, 0, 0, DateTimeKind.Local);
-        var startTicks = new DateTimeOffset(yearStartLocal, TimeZoneInfo.Local.GetUtcOffset(yearStartLocal)).UtcTicks;
-        var endTicks = new DateTimeOffset(yearEndLocal, TimeZoneInfo.Local.GetUtcOffset(yearEndLocal)).UtcTicks;
-
-        var conversations = QueryConversationsInWindow(startTicks, endTicks);
-        return UsageAggregator.BuildMonthlySeries(conversations, year);
-    }
-
-    /// <summary>
-    /// 直接 SQL 聚合出左侧会话摘要列表（零 ModelCallStep 列表内存常驻）。
-    /// </summary>
-    public IReadOnlyList<ConversationLedgerHeader> QueryConversationHeaders(long? windowStartUtcTicks, string? keyword)
-    {
-        if (!File.Exists(_dbPath))
-        {
-            return [];
-        }
-
-        using var conn = OpenReadOnly();
-        if (!TableExists(conn, "conversations"))
-        {
-            return [];
-        }
-
-        var kw = string.IsNullOrWhiteSpace(keyword) ? null : $"%{keyword.Trim()}%";
-
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT c.conversation_id,
-                   c.title,
-                   c.workspace_path,
-                   c.workspace_name,
-                   c.last_modified_ticks,
-                   COUNT(s.step_index) AS call_count,
-                   COALESCE(SUM(s.input_tokens), 0),
-                   COALESCE(SUM(s.cache_read_tokens), 0),
-                   COALESCE(SUM(s.output_tokens), 0),
-                   COALESCE(SUM(s.thinking_tokens), 0),
-                   COALESCE(SUM(s.response_tokens), 0),
-                   COALESCE(MAX(s.est_ctx_tokens), 0),
-                   SUM(CASE WHEN s.speed_eligible = 1 AND s.total_duration_sec > 0 THEN s.output_tokens ELSE 0 END),
-                   SUM(CASE WHEN s.speed_eligible = 1 AND s.total_duration_sec > 0 THEN s.total_duration_sec ELSE 0.0 END),
-                   SUM(CASE WHEN s.is_compaction = 0 AND s.is_complete = 1 AND s.total_duration_sec IS NOT NULL AND s.ttft_sec >= 0 AND s.ttft_sec <= s.total_duration_sec + 0.01 THEN s.ttft_sec ELSE 0.0 END),
-                   SUM(CASE WHEN s.is_compaction = 0 AND s.is_complete = 1 AND s.total_duration_sec IS NOT NULL AND s.ttft_sec >= 0 AND s.ttft_sec <= s.total_duration_sec + 0.01 THEN 1 ELSE 0 END)
-            FROM conversations c
-            INNER JOIN model_steps s ON s.conversation_id = c.conversation_id
-            WHERE ($start IS NULL OR c.last_modified_ticks >= $start)
-              AND ($kw IS NULL
-                   OR c.title LIKE $kw
-                   OR c.workspace_name LIKE $kw
-                   OR EXISTS (
-                       SELECT 1 FROM model_steps ms
-                       WHERE ms.conversation_id = c.conversation_id
-                         AND ms.model_display_name LIKE $kw
-                   ))
-            GROUP BY c.conversation_id
-            ORDER BY c.last_modified_ticks DESC
-            """;
-        cmd.Parameters.AddWithValue("$start", windowStartUtcTicks.HasValue ? windowStartUtcTicks.Value : DBNull.Value);
-        cmd.Parameters.AddWithValue("$kw", kw is not null ? kw : DBNull.Value);
-
-        var result = new List<ConversationLedgerHeader>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var speedTokens = reader.GetInt64(12);
-            var speedSec = reader.GetDouble(13);
-            var ttftSum = reader.GetDouble(14);
-            var ttftCount = reader.GetInt32(15);
-
-            result.Add(new ConversationLedgerHeader(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                new DateTimeOffset(reader.GetInt64(4), TimeSpan.Zero),
-                reader.GetInt32(5),
-                reader.GetInt64(6),
-                reader.GetInt64(7),
-                reader.GetInt64(8),
-                reader.GetInt64(9),
-                reader.GetInt64(10),
-                reader.GetInt64(11),
-                speedSec > 0 ? speedTokens / speedSec : null,
-                ttftCount > 0 ? ttftSum / ttftCount : null));
-        }
-
-        return result;
-    }
-
-    public ConversationLedgerHeader? QueryConversationHeaderById(string conversationId)
-    {
-        if (!File.Exists(_dbPath))
-        {
-            return null;
-        }
-
-        using var conn = OpenReadOnly();
-        if (!TableExists(conn, "conversations"))
-        {
-            return null;
-        }
-
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT c.conversation_id,
-                   c.title,
-                   c.workspace_path,
-                   c.workspace_name,
-                   c.last_modified_ticks,
-                   COUNT(s.step_index),
-                   COALESCE(SUM(s.input_tokens), 0),
-                   COALESCE(SUM(s.cache_read_tokens), 0),
-                   COALESCE(SUM(s.output_tokens), 0),
-                   COALESCE(SUM(s.thinking_tokens), 0),
-                   COALESCE(SUM(s.response_tokens), 0),
-                   COALESCE(MAX(s.est_ctx_tokens), 0),
-                   SUM(CASE WHEN s.speed_eligible = 1 AND s.total_duration_sec > 0 THEN s.output_tokens ELSE 0 END),
-                   SUM(CASE WHEN s.speed_eligible = 1 AND s.total_duration_sec > 0 THEN s.total_duration_sec ELSE 0.0 END),
-                   SUM(CASE WHEN s.is_compaction = 0 AND s.is_complete = 1 AND s.total_duration_sec IS NOT NULL AND s.ttft_sec >= 0 AND s.ttft_sec <= s.total_duration_sec + 0.01 THEN s.ttft_sec ELSE 0.0 END),
-                   SUM(CASE WHEN s.is_compaction = 0 AND s.is_complete = 1 AND s.total_duration_sec IS NOT NULL AND s.ttft_sec >= 0 AND s.ttft_sec <= s.total_duration_sec + 0.01 THEN 1 ELSE 0 END)
-            FROM conversations c
-            INNER JOIN model_steps s ON s.conversation_id = c.conversation_id
-            WHERE c.conversation_id = $id
-            GROUP BY c.conversation_id
-            LIMIT 1
-            """;
-        cmd.Parameters.AddWithValue("$id", conversationId);
-
-        using var reader = cmd.ExecuteReader();
-        if (!reader.Read())
-        {
-            return null;
-        }
-
-        var speedTokens = reader.GetInt64(12);
-        var speedSec = reader.GetDouble(13);
-        var ttftSum = reader.GetDouble(14);
-        var ttftCount = reader.GetInt32(15);
-
-        return new ConversationLedgerHeader(
-            reader.GetString(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetString(3),
-            new DateTimeOffset(reader.GetInt64(4), TimeSpan.Zero),
-            reader.GetInt32(5),
-            reader.GetInt64(6),
-            reader.GetInt64(7),
-            reader.GetInt64(8),
-            reader.GetInt64(9),
-            reader.GetInt64(10),
-            reader.GetInt64(11),
-            speedSec > 0 ? speedTokens / speedSec : null,
-            ttftCount > 0 ? ttftSum / ttftCount : null);
-    }
-
-    public IReadOnlyList<ModelCallStep> QueryStepsInWindow(long? startUtcTicks, string? keyword)
-    {
-        if (!File.Exists(_dbPath))
-        {
-            return [];
-        }
-
-        using var conn = OpenReadOnly();
-        if (!TableExists(conn, "model_steps"))
-        {
-            return [];
-        }
-
-        var kw = string.IsNullOrWhiteSpace(keyword) ? null : $"%{keyword.Trim()}%";
-        var stringPool = new Dictionary<string, string>(StringComparer.Ordinal);
-        var steps = new List<ModelCallStep>();
-
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT s.conversation_id, s.step_index, s.turn_index, s.created_ticks,
-                   s.model_key, s.model_display_name, s.step_type, s.step_status,
-                   s.is_compaction, s.is_complete,
-                   s.input_tokens, s.cache_read_tokens, s.output_tokens, s.thinking_tokens, s.response_tokens,
-                   s.est_ctx_tokens, s.max_ctx_tokens,
-                   s.total_duration_sec, s.ttft_sec, s.stream_duration_sec, s.tok_per_sec, s.stream_tok_per_sec,
-                   s.speed_eligible
-            FROM model_steps s
-            INNER JOIN conversations c ON c.conversation_id = s.conversation_id
-            WHERE ($start IS NULL OR s.created_ticks >= $start)
-              AND ($kw IS NULL
-                   OR c.title LIKE $kw
-                   OR c.workspace_name LIKE $kw
-                   OR s.model_display_name LIKE $kw)
-            ORDER BY s.created_ticks ASC, s.step_index ASC
-            """;
-        cmd.Parameters.AddWithValue("$start", startUtcTicks.HasValue ? startUtcTicks.Value : DBNull.Value);
-        cmd.Parameters.AddWithValue("$kw", kw is not null ? kw : DBNull.Value);
-
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var convId = Intern(stringPool, reader.GetString(0));
-            steps.Add(ReadStep(reader, convId, stringPool));
-        }
-
-        return steps;
-    }
-
-    private static ModelCallStep ReadStep(SqliteDataReader reader, string convId, Dictionary<string, string> stringPool) => new(
-        convId,
-        reader.GetInt32(1),
-        reader.GetInt32(2),
-        new DateTimeOffset(reader.GetInt64(3), TimeSpan.Zero),
-        Intern(stringPool, reader.GetString(4)),
-        Intern(stringPool, reader.GetString(5)),
-        Intern(stringPool, reader.GetString(6)),
-        Intern(stringPool, reader.GetString(7)),
-        reader.GetInt32(8) != 0,
-        reader.GetInt32(9) != 0,
-        reader.GetInt64(10),
-        reader.GetInt64(11),
-        reader.GetInt64(12),
-        reader.GetInt64(13),
-        reader.GetInt64(14),
-        reader.GetInt64(15),
-        reader.GetInt64(16),
-        reader.IsDBNull(17) ? null : reader.GetDouble(17),
-        reader.IsDBNull(18) ? null : reader.GetDouble(18),
-        reader.IsDBNull(19) ? null : reader.GetDouble(19),
-        reader.IsDBNull(20) ? null : reader.GetDouble(20),
-        reader.IsDBNull(21) ? null : reader.GetDouble(21),
-        reader.GetInt32(22) != 0);
-
-    private static ConversationUsageRecord ReadConversationHeaderWithSteps(
-        SqliteDataReader reader,
-        string convId,
-        List<ModelCallStep> steps,
-        Dictionary<string, string> stringPool)
-    {
-        ContextWindowBreakdown? bd = reader.IsDBNull(6)
-            ? null
-            : new ContextWindowBreakdown(
-                reader.GetInt64(6),
-                reader.GetInt64(7),
-                reader.GetInt64(8),
-                reader.GetInt64(9),
-                reader.GetInt64(10),
-                reader.GetInt64(11),
-                reader.GetInt64(12),
-                reader.GetInt64(13),
-                reader.GetInt64(14),
-                reader.GetInt64(15),
-                reader.GetInt64(16),
-                reader.GetInt64(17));
-
-        return new ConversationUsageRecord(
-            convId,
-            reader.GetString(1),
-            Intern(stringPool, reader.GetString(2)),
-            Intern(stringPool, reader.GetString(3)),
-            Intern(stringPool, reader.GetString(4)),
-            new DateTimeOffset(reader.GetInt64(5), TimeSpan.Zero),
-            steps,
-            bd);
-    }
-
     private SqliteConnection OpenReadOnly()
     {
-        var csb = new SqliteConnectionStringBuilder
-        {
-            DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Private,
-            Pooling = false
-        };
-        var conn = new SqliteConnection(csb.ToString());
+        var conn = new SqliteConnection(_readOnlyConnectionString);
         conn.Open();
         return conn;
     }
 
     private SqliteConnection OpenReadWrite()
     {
-        var csb = new SqliteConnectionStringBuilder
-        {
-            DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-            Pooling = false
-        };
-        var conn = new SqliteConnection(csb.ToString());
+        var conn = new SqliteConnection(_readWriteConnectionString);
         conn.Open();
         return conn;
     }
 
-    private static bool TableExists(SqliteConnection conn, string tableName)
+    private bool EnsureReadableSchema()
     {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name LIMIT 1";
-        cmd.Parameters.AddWithValue("$name", tableName);
-        return cmd.ExecuteScalar() is not null;
+        if (_schemaReady)
+        {
+            return true;
+        }
+
+        if (!File.Exists(_dbPath))
+        {
+            return false;
+        }
+
+        lock (_schemaLock)
+        {
+            if (_schemaReady)
+            {
+                return true;
+            }
+
+            using (var roConn = OpenReadOnly())
+            {
+                if (!LedgerSchemaMigrator.HasCoreTables(roConn))
+                {
+                    return false;
+                }
+
+                if (LedgerSchemaMigrator.IsReadyForRead(roConn))
+                {
+                    _schemaReady = true;
+                    return true;
+                }
+            }
+
+            using var rwConn = OpenReadWrite();
+            LedgerSchemaMigrator.EnsureLatest(rwConn);
+            _schemaReady = true;
+            return true;
+        }
     }
 
-    private void EnsureSchema(SqliteConnection conn)
+    private void EnsureWritableSchema(SqliteConnection conn)
     {
         if (_schemaReady)
         {
@@ -795,84 +427,60 @@ public sealed class UsageLedgerStore
                 return;
             }
 
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                PRAGMA journal_mode = WAL;
-                PRAGMA synchronous = NORMAL;
-
-                CREATE TABLE IF NOT EXISTS conversations (
-                    conversation_id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    workspace_path TEXT NOT NULL,
-                    workspace_name TEXT NOT NULL,
-                    product_name TEXT NOT NULL,
-                    last_modified_ticks INTEGER NOT NULL,
-                    source_main_len INTEGER NOT NULL,
-                    source_main_ticks INTEGER NOT NULL,
-                    source_wal_len INTEGER NOT NULL,
-                    source_wal_ticks INTEGER NOT NULL,
-                    bd_est INTEGER,
-                    bd_max INTEGER,
-                    bd_assist INTEGER,
-                    bd_tool INTEGER,
-                    bd_user INTEGER,
-                    bd_sub INTEGER,
-                    bd_ckpt INTEGER,
-                    bd_sys_prompt INTEGER,
-                    bd_sys_tools INTEGER,
-                    bd_mcp INTEGER,
-                    bd_skills INTEGER,
-                    bd_rules INTEGER
-                );
-
-                CREATE TABLE IF NOT EXISTS model_steps (
-                    conversation_id TEXT NOT NULL,
-                    step_index INTEGER NOT NULL,
-                    turn_index INTEGER NOT NULL,
-                    created_ticks INTEGER NOT NULL,
-                    model_key TEXT NOT NULL,
-                    model_display_name TEXT NOT NULL,
-                    step_type TEXT NOT NULL,
-                    step_status TEXT NOT NULL,
-                    is_compaction INTEGER NOT NULL,
-                    is_complete INTEGER NOT NULL,
-                    input_tokens INTEGER NOT NULL,
-                    cache_read_tokens INTEGER NOT NULL,
-                    output_tokens INTEGER NOT NULL,
-                    thinking_tokens INTEGER NOT NULL,
-                    response_tokens INTEGER NOT NULL,
-                    est_ctx_tokens INTEGER NOT NULL,
-                    max_ctx_tokens INTEGER NOT NULL,
-                    total_duration_sec REAL,
-                    ttft_sec REAL,
-                    stream_duration_sec REAL,
-                    tok_per_sec REAL,
-                    stream_tok_per_sec REAL,
-                    speed_eligible INTEGER NOT NULL,
-                    PRIMARY KEY (conversation_id, step_index)
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_model_steps_created ON model_steps(created_ticks);
-                CREATE INDEX IF NOT EXISTS idx_conversations_last_mod ON conversations(last_modified_ticks DESC);
-                """;
-            cmd.ExecuteNonQuery();
+            LedgerSchemaMigrator.EnsureLatest(conn);
             _schemaReady = true;
         }
     }
 
-    private static string Intern(Dictionary<string, string> pool, string value)
+    private static object DbValue(long? value) => value.HasValue ? value.Value : DBNull.Value;
+    private static object DbValue(double? value) => value.HasValue ? value.Value : DBNull.Value;
+
+    private static ConversationSummaryStats SummarizeConversationSteps(
+        IReadOnlyList<ModelCallStep> steps,
+        ref List<double>? speedScratch)
     {
-        if (string.IsNullOrEmpty(value))
+        speedScratch?.Clear();
+        long input = 0, cache = 0, output = 0, thinking = 0, response = 0, peakCtx = 0;
+        double ttftSum = 0;
+        var ttftCount = 0;
+
+        for (var i = 0; i < steps.Count; i++)
         {
-            return string.Empty;
+            var st = steps[i];
+            input += st.InputTokens;
+            cache += st.CacheReadTokens;
+            output += st.OutputTokens;
+            thinking += st.ThinkingTokens;
+            response += st.ResponseTokens;
+            if (st.EstimatedContextTokens > peakCtx) peakCtx = st.EstimatedContextTokens;
+            if (st.SpeedSampleEligible && st.TokPerSec is > 0) (speedScratch ??= []).Add(st.TokPerSec.Value);
+            if (UsageAggregator.IsValidTtftSample(st))
+            {
+                ttftSum += st.TtftSec!.Value;
+                ttftCount++;
+            }
         }
 
-        if (pool.TryGetValue(value, out var existing))
-        {
-            return existing;
-        }
-
-        pool[value] = value;
-        return value;
+        return new ConversationSummaryStats(
+            steps.Count,
+            input,
+            cache,
+            output,
+            thinking,
+            response,
+            peakCtx,
+            UsageAggregator.ComputeMedian(speedScratch),
+            ttftCount > 0 ? ttftSum / ttftCount : null);
     }
+
+    private readonly record struct ConversationSummaryStats(
+        int CallCount,
+        long InputTokens,
+        long CacheReadTokens,
+        long OutputTokens,
+        long ThinkingTokens,
+        long ResponseTokens,
+        long PeakContextTokens,
+        double? AvgTokPerSec,
+        double? AvgTtftSec);
 }

@@ -39,11 +39,23 @@ public sealed class CongestionRadarControl : Control
 
     private int _hoverRow = -1;
     private int _hoverHour = -1;
+    private HeaderTextCache? _headerTextCache;
+    private RowTextCache? _rowTextCache;
+    private FormattedText? _emptyText;
 
     static CongestionRadarControl()
     {
         AffectsMeasure<CongestionRadarControl>(RowsProperty, HeaderOnlyProperty, ShowHeaderProperty);
         AffectsRender<CongestionRadarControl>(RowsProperty, HeaderOnlyProperty, ShowHeaderProperty);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == RowsProperty)
+        {
+            _rowTextCache = null;
+        }
     }
 
     public IReadOnlyList<ModelCongestionRow>? Rows
@@ -162,7 +174,6 @@ public sealed class CongestionRadarControl : Control
     {
         base.Render(context);
         var typeface = ChartTheme.UiTypeface;
-        var monoTypeface = ChartTheme.MonoTypeface;
 
         var matrixW = Math.Max(120, Bounds.Width - LeftColWidth - RightColWidth - 12);
         var cellSlot = matrixW / 24.0;
@@ -171,17 +182,15 @@ public sealed class CongestionRadarControl : Control
 
         if (HeaderOnly || ShowHeader)
         {
-            // 顶部列标题：模型 | 00 06 12 18 23 | 基准
-            context.DrawText(new FormattedText("模型", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush), new Point(0, 2));
-            foreach (var h in HourTicks)
+            var header = _headerTextCache ??= HeaderTextCache.Create(typeface);
+            context.DrawText(header.ModelHead, new Point(0, 2));
+            for (var i = 0; i < HourTicks.Length; i++)
             {
-                var hx = LeftColWidth + h * cellSlot;
-                var ht = new FormattedText($"{h:D2}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, MutedTextBrush);
-                context.DrawText(ht, new Point(hx, 2));
+                var hx = LeftColWidth + HourTicks[i] * cellSlot;
+                context.DrawText(header.HourHeads[i], new Point(hx, 2));
             }
 
-            var baseHead = new FormattedText("基准", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush);
-            context.DrawText(baseHead, new Point(Bounds.Width - baseHead.Width, 2));
+            context.DrawText(header.BaseHead, new Point(Bounds.Width - header.BaseHead.Width, 2));
 
             if (HeaderOnly)
             {
@@ -192,9 +201,17 @@ public sealed class CongestionRadarControl : Control
         var rows = Rows;
         if (rows is null || rows.Count == 0)
         {
-            var empty = new FormattedText("暂无延迟样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, MutedTextBrush);
+            _rowTextCache = null;
+            var empty = _emptyText ??= new FormattedText("暂无延迟样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, MutedTextBrush);
             context.DrawText(empty, new Point(0, 8));
             return;
+        }
+
+        var rowTexts = _rowTextCache;
+        if (rowTexts is null || !ReferenceEquals(rowTexts.Rows, rows))
+        {
+            rowTexts = RowTextCache.Create(rows, typeface);
+            _rowTextCache = rowTexts;
         }
 
         var topH = ShowHeader ? HeaderHeight : 0;
@@ -204,12 +221,7 @@ public sealed class CongestionRadarControl : Control
         {
             var row = rows[r];
             var rowY = topH + r * RowHeight;
-            var nameText = new FormattedText(row.ModelDisplayName, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, PrimaryTextBrush)
-            {
-                MaxTextWidth = LeftColWidth - 10,
-                MaxLineCount = 1,
-                Trimming = TextTrimming.CharacterEllipsis
-            };
+            var nameText = rowTexts.Names[r];
             context.DrawText(nameText, new Point(0, rowY + (RowHeight - nameText.Height) / 2));
 
             var cellY = rowY + (RowHeight - cellH) / 2;
@@ -233,11 +245,51 @@ public sealed class CongestionRadarControl : Control
                 }
             }
 
-            var baseStr = row.BaselineTtftSec.HasValue
-                ? string.Create(CultureInfo.InvariantCulture, $"{row.BaselineTtftSec.Value:F1}s")
-                : "—";
-            var baseVal = new FormattedText(baseStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 11, MutedTextBrush);
+            var baseVal = rowTexts.Baselines[r];
             context.DrawText(baseVal, new Point(Bounds.Width - baseVal.Width, rowY + (RowHeight - baseVal.Height) / 2));
+        }
+    }
+
+    private sealed record HeaderTextCache(FormattedText ModelHead, FormattedText BaseHead, FormattedText[] HourHeads)
+    {
+        public static HeaderTextCache Create(Typeface typeface)
+        {
+            var hourHeads = new FormattedText[HourTicks.Length];
+            for (var i = 0; i < HourTicks.Length; i++)
+            {
+                hourHeads[i] = new FormattedText($"{HourTicks[i]:D2}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, MutedTextBrush);
+            }
+
+            return new HeaderTextCache(
+                new FormattedText("模型", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush),
+                new FormattedText("基准", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush),
+                hourHeads);
+        }
+    }
+
+    private sealed record RowTextCache(IReadOnlyList<ModelCongestionRow> Rows, FormattedText[] Names, FormattedText[] Baselines)
+    {
+        public static RowTextCache Create(IReadOnlyList<ModelCongestionRow> rows, Typeface typeface)
+        {
+            var names = new FormattedText[rows.Count];
+            var baselines = new FormattedText[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                names[i] = new FormattedText(row.ModelDisplayName, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, PrimaryTextBrush)
+                {
+                    MaxTextWidth = LeftColWidth - 10,
+                    MaxLineCount = 1,
+                    Trimming = TextTrimming.CharacterEllipsis
+                };
+
+                var baseStr = row.BaselineTtftSec.HasValue
+                    ? string.Create(CultureInfo.InvariantCulture, $"{row.BaselineTtftSec.Value:F1}s")
+                    : "—";
+                baselines[i] = new FormattedText(baseStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 11, MutedTextBrush);
+            }
+
+            return new RowTextCache(rows, names, baselines);
         }
     }
 }

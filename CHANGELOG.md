@@ -2,6 +2,15 @@
 
 本项目变更记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/) 规范。
 
+## [1.2.0] - 2026-12-29
+
+### Changed
+- **纯解码输出速度中位数口径**：全链路切换为扣掉首字等待（TTFT）后的单步纯解码速度（`output / (duration - ttft)`），自动过滤上下文压缩步、短窗憋包突发与异常极值，并以中位数汇总展示。
+- **账本 Schema v2 与索引全面优化**：通过 `PRAGMA user_version = 2` 自动无感迁移旧库，升级联合索引 `idx_model_steps_created_step(created_ticks, step_index)`、写侧预聚合 `conversations` 会话级指标、一次性回填历史解码速度；消除 `OR NULL` 参数导致的索引失效，`QueryAvailableYears` 改为双标量子查询 B-Tree 首尾跳查。
+- **托盘与月度流式轻查询**：托盘悬浮窗走独立 `GetSummary` 轻量专线（不再构造完整趋势/排行/拥堵雷达），月度统计直接流式消费 `SqliteDataReader`，零中间大对象分配。
+- **存储模块按职责拆分**：拆分为 `LedgerModels`、`LedgerSchemaMigrator`、`UsageLedgerStore` 与 `UsageLedgerStore.Queries`，并统一收口 `IsValidTtftSample` 校验口径。
+- **桌面端交互与图表缓存优化**：拆分统计页排行切换与调用明细多维查询订阅（搜索 180ms 防抖、正序/倒序原地反转、指标切换复用缓存、修复会话列表重建二次加载轨迹）；为全部 5 个 Skia 图表增加静态 `StreamGeometry` 与 `FormattedText` 缓存。
+
 ## [1.1.0] - 2026-12-25
 
 ### Changed

@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using UsageLens.Core.Analytics;
 using UsageLens.Core.Formatting;
 using UsageLens.Core.Models;
 
@@ -145,11 +146,9 @@ internal static class ConversationTraceReader
             var isCompaction = stepTypeNum == 23;
             var ttftSec = gm?.TimeToFirstTokenSec;
             var isComplete = isDone && durationSec is > 0;
-            var validTiming = isComplete
-                && durationSec!.Value >= AntigravitySyncJob.MinSpeedDurationSeconds
-                && (!ttftSec.HasValue || ttftSec.Value <= durationSec.Value + 0.01);
-
-            double? tokPerSec = hasUsage && validTiming ? usage!.OutputTokens / durationSec!.Value : null;
+            var tokPerSec = hasUsage
+                ? UsageAggregator.ComputeDecodeTokPerSec(isCompaction, isComplete, usage!.OutputTokens, durationSec, ttftSec)
+                : null;
             long inputTok = 0, cacheTok = 0, outputTok = 0, thinkingTok = 0, responseTok = 0, estCtx = 0, maxCtx = 0;
             string? modelDisplay = null;
 
@@ -194,7 +193,7 @@ internal static class ConversationTraceReader
                 ttftSec,
                 payload?.ThinkingDurationSec);
 
-            activeTurn.AddEvent(ev, isCompaction, validTiming && !isCompaction && outputTok >= AntigravitySyncJob.MinMeanOutputTokens, isComplete);
+            activeTurn.AddEvent(ev, isCompaction, tokPerSec.HasValue, isComplete);
         }
 
         var turns = new List<ConversationTurnTrace>(turnBuilders.Count);
@@ -404,8 +403,7 @@ internal static class ConversationTraceReader
     private sealed class TurnTraceBuilder(int turnIndex, DateTimeOffset startedAt, string userPrompt)
     {
         private long _input, _cache, _output, _thinking, _response, _peakCtx, _maxCtx;
-        private long _speedTokens;
-        private double _speedSeconds;
+        private List<double>? _speeds;
         private double _ttftSum;
         private int _ttftCount;
         private double _totalDuration;
@@ -434,15 +432,14 @@ internal static class ConversationTraceReader
                 if (ev.EstimatedContextTokens > _peakCtx) _peakCtx = ev.EstimatedContextTokens;
                 if (ev.MaxContextTokens > _maxCtx) _maxCtx = ev.MaxContextTokens;
 
-                if (speedEligible && ev.DurationSec is > 0)
+                if (speedEligible && ev.TokPerSec is > 0)
                 {
-                    _speedTokens += ev.OutputTokens;
-                    _speedSeconds += ev.DurationSec.Value;
+                    (_speeds ??= []).Add(ev.TokPerSec.Value);
                 }
 
-                if (!isCompaction && isComplete && ev.DurationSec.HasValue && ev.TtftSec is >= 0 && ev.TtftSec.Value <= ev.DurationSec.Value + 0.01)
+                if (UsageAggregator.IsValidTtftSample(isCompaction, isComplete, ev.DurationSec, ev.TtftSec))
                 {
-                    _ttftSum += ev.TtftSec.Value;
+                    _ttftSum += ev.TtftSec!.Value;
                     _ttftCount++;
                 }
             }
@@ -465,7 +462,7 @@ internal static class ConversationTraceReader
             _response,
             _peakCtx,
             _maxCtx,
-            _speedSeconds > 0 ? _speedTokens / _speedSeconds : null,
+            UsageAggregator.ComputeMedian(_speeds),
             _ttftCount > 0 ? _ttftSum / _ttftCount : null,
             _totalDuration > 0 ? _totalDuration : null,
             Events);

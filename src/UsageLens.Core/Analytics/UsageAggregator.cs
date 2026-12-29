@@ -6,7 +6,7 @@ namespace UsageLens.Core.Analytics;
 
 public static class UsageAggregator
 {
-    private static readonly string[] ModelPalette =
+    internal static readonly string[] ModelPalette =
     [
         "#1A73E8", // Google Blue
         "#34A853", // Google Green
@@ -18,12 +18,72 @@ public static class UsageAggregator
         "#5F6368", // Slate
     ];
 
+    public const double MinDecodeSeconds = 0.1;
+    public const double MaxDecodeTokPerSec = 10_000.0;
+    public const double HeldWindowSeconds = 1.0;
+    public const double HeldShareRatio = 4.0;
+
+    public static bool IsValidTtftSample(
+        bool isCompactionStep,
+        bool isComplete,
+        double? totalDurationSec,
+        double? ttftSec) =>
+        !isCompactionStep
+        && isComplete
+        && totalDurationSec.HasValue
+        && ttftSec is >= 0
+        && ttftSec.Value <= totalDurationSec.Value + 0.01;
+
     public static bool IsValidTtftSample(ModelCallStep step) =>
-        !step.IsCompactionStep
-        && step.IsComplete
-        && step.TotalDurationSec.HasValue
-        && step.TtftSec is >= 0
-        && step.TtftSec.Value <= step.TotalDurationSec.Value + 0.01;
+        IsValidTtftSample(step.IsCompactionStep, step.IsComplete, step.TotalDurationSec, step.TtftSec);
+
+    /// <summary>
+    /// 扣掉首字等待（TTFT）后的单步纯解码输出速度（tok/s），过滤短窗憋包突发与异常高值。
+    /// </summary>
+    public static double? ComputeDecodeTokPerSec(
+        bool isCompactionStep,
+        bool isComplete,
+        long outputTokens,
+        double? totalDurationSec,
+        double? ttftSec)
+    {
+        if (isCompactionStep || !isComplete || outputTokens <= 0
+            || totalDurationSec is not > 0 || ttftSec is not > 0)
+        {
+            return null;
+        }
+
+        var decodeSec = totalDurationSec.Value - ttftSec.Value;
+        if (decodeSec < MinDecodeSeconds)
+        {
+            return null;
+        }
+
+        if (decodeSec < HeldWindowSeconds && ttftSec.Value > HeldShareRatio * decodeSec)
+        {
+            return null;
+        }
+
+        var speed = outputTokens / decodeSec;
+        return speed <= MaxDecodeTokPerSec ? speed : null;
+    }
+
+    public static double? ComputeDecodeTokPerSec(ModelCallStep step) =>
+        ComputeDecodeTokPerSec(step.IsCompactionStep, step.IsComplete, step.OutputTokens, step.TotalDurationSec, step.TtftSec);
+
+    public static double? ComputeMedian(List<double>? values)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return null;
+        }
+
+        values.Sort();
+        var mid = values.Count / 2;
+        return (values.Count & 1) == 1
+            ? values[mid]
+            : (values[mid - 1] + values[mid]) * 0.5;
+    }
 
     public static UsageStatisticsSnapshot BuildSnapshot(
         IReadOnlyList<ConversationUsageRecord> conversations,
@@ -507,7 +567,7 @@ public static class UsageAggregator
             congestion);
     }
 
-    private static DateTimeOffset? ResolveWindowStart(UsageTimeRange range, DateTimeOffset nowLocal)
+    internal static DateTimeOffset? ResolveWindowStart(UsageTimeRange range, DateTimeOffset nowLocal)
     {
         var todayStart = new DateTimeOffset(nowLocal.Year, nowLocal.Month, nowLocal.Day, 0, 0, 0, nowLocal.Offset);
         return range switch
@@ -608,20 +668,20 @@ public static class UsageAggregator
 
     private struct MetricsAccumulator
     {
+        private List<double>? _speeds;
+
         public int CallCount;
         public long InputTokens;
         public long CacheReadTokens;
         public long OutputTokens;
         public long ThinkingTokens;
         public long ResponseTokens;
-        public long SpeedTokens;
-        public double SpeedSeconds;
-        public int SpeedSamples;
         public double TtftSum;
         public int TtftSamples;
         public double TotalDuration;
 
-        public readonly double? AvgTokPerSec => SpeedSeconds > 0 ? SpeedTokens / SpeedSeconds : null;
+        public readonly int SpeedSamples => _speeds?.Count ?? 0;
+        public readonly double? AvgTokPerSec => ComputeMedian(_speeds);
         public readonly double? AvgTtftSec => TtftSamples > 0 ? TtftSum / TtftSamples : null;
 
         public void Add(ModelCallStep step)
@@ -638,11 +698,9 @@ public static class UsageAggregator
                 TotalDuration += step.TotalDurationSec.Value;
             }
 
-            if (step.SpeedSampleEligible && step.TotalDurationSec is > 0)
+            if (ComputeDecodeTokPerSec(step) is { } decodeSpeed)
             {
-                SpeedTokens += step.OutputTokens;
-                SpeedSeconds += step.TotalDurationSec.Value;
-                SpeedSamples++;
+                (_speeds ??= []).Add(decodeSpeed);
             }
 
             if (IsValidTtftSample(step))
@@ -713,15 +771,7 @@ public static class UsageAggregator
 
         public ModelCongestionRow ToCongestionRow()
         {
-            double? baseline = null;
-            if (_validTtfts.Count > 0)
-            {
-                _validTtfts.Sort();
-                var mid = _validTtfts.Count / 2;
-                baseline = (_validTtfts.Count & 1) == 1
-                    ? _validTtfts[mid]
-                    : (_validTtfts[mid - 1] + _validTtfts[mid]) * 0.5;
-            }
+            var baseline = ComputeMedian(_validTtfts);
 
             var cells = new HourlyCongestionCell[24];
             for (var h = 0; h < 24; h++)

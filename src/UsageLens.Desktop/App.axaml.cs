@@ -68,9 +68,9 @@ public sealed partial class App : Application
             _popoverWindow = pop;
         }
 
-        _popoverViewModel?.ApplyData();
         if (_popoverWindow.ToggleAtAnchor(anchor))
         {
+            _popoverViewModel?.ApplyData();
             _ = _dataService?.TriggerSyncIfStaleAsync();
         }
     }

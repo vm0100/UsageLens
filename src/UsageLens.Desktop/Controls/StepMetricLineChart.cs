@@ -40,6 +40,8 @@ public sealed class StepMetricLineChart : Control
     private StepChartPoint[] _displayPoints = [];
     private int _displayPeakIndex;
     private double _displayMaxVal;
+    private StepLineRenderCache? _renderCache;
+    private FormattedText? _emptyText;
 
     static StepMetricLineChart()
     {
@@ -51,7 +53,12 @@ public sealed class StepMetricLineChart : Control
         base.OnPropertyChanged(change);
         if (change.Property == PointsProperty)
         {
+            _renderCache = null;
             RebuildDisplayPoints();
+        }
+        else if (change.Property == UnitHintProperty)
+        {
+            _renderCache = null;
         }
     }
 
@@ -205,13 +212,12 @@ public sealed class StepMetricLineChart : Control
             return;
         }
 
-        var typeface = ChartTheme.UiTypeface;
-        var monoTypeface = ChartTheme.MonoTypeface;
         var points = _displayPoints;
 
         if (points.Length == 0)
         {
-            var empty = new FormattedText("暂无走势样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, AxisTextBrush);
+            _renderCache = null;
+            var empty = _emptyText ??= new FormattedText("暂无走势样本", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, ChartTheme.UiTypeface, 12, AxisTextBrush);
             context.DrawText(empty, new Point((bounds.Width - empty.Width) / 2, (bounds.Height - empty.Height) / 2));
             return;
         }
@@ -230,23 +236,65 @@ public sealed class StepMetricLineChart : Control
             return;
         }
 
+        var unitHint = UnitHint;
+        var cache = _renderCache;
+        if (cache is null
+            || !ReferenceEquals(cache.Points, points)
+            || !string.Equals(cache.UnitHint, unitHint, StringComparison.Ordinal)
+            || Math.Abs(cache.Width - bounds.Width) > 0.5
+            || Math.Abs(cache.Height - bounds.Height) > 0.5)
+        {
+            cache = BuildRenderCache(points, unitHint, bounds.Width, bounds.Height, leftPad, topPad, plotW, plotH);
+            _renderCache = cache;
+        }
+
         for (var i = 0; i <= 3; i++)
         {
             var y = topPad + plotH * i / 3.0;
             context.DrawLine(DashedGridPen, new Point(leftPad, y), new Point(leftPad + plotW, y));
         }
 
+        context.FillRectangle(PeakBadgeBg, cache.PeakPillRect, 6f);
+        context.DrawText(cache.PeakText, cache.PeakTextPos);
+
+        context.DrawGeometry(styles.AreaBrush, null, cache.AreaGeo);
+        context.DrawGeometry(null, styles.LinePen, cache.LineGeo);
+
+        if (_hoveredIndex >= 0 && _hoveredIndex < cache.ScreenPts.Length)
+        {
+            var hp = cache.ScreenPts[_hoveredIndex];
+            context.DrawLine(styles.CrosshairPen, new Point(hp.X, topPad), new Point(hp.X, cache.BaseY));
+            context.DrawEllipse(styles.Brush, DotHaloPen, hp, 4.5, 4.5);
+        }
+
+        for (var i = 0; i < cache.XLabels.Length; i++)
+        {
+            var (txt, pos) = cache.XLabels[i];
+            context.DrawText(txt, pos);
+        }
+    }
+
+    private StepLineRenderCache BuildRenderCache(
+        StepChartPoint[] points,
+        string unitHint,
+        double width,
+        double height,
+        double leftPad,
+        double topPad,
+        double plotW,
+        double plotH)
+    {
+        var typeface = ChartTheme.UiTypeface;
         var peakIdx = _displayPeakIndex;
         var maxVal = _displayMaxVal;
         var scaleMax = Math.Max(1e-6, maxVal);
 
-        // 右上角峰值胶囊
         var peakTextStr = $"峰值 #{points[peakIdx].StepIndex} · {FormatAxisValue(maxVal)}";
-        var peakText = new FormattedText(peakTextStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, PeakBadgeText);
+        var peakText = new FormattedText(peakTextStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, PeakBadgeText);
         var pillW = peakText.Width + 14;
         var pillH = peakText.Height + 6;
-        context.FillRectangle(PeakBadgeBg, new Rect(leftPad + plotW - pillW, 1, pillW, pillH), 6f);
-        context.DrawText(peakText, new Point(leftPad + plotW - pillW + 7, 4));
+        var peakPillRect = new Rect(leftPad + plotW - pillW, 1, pillW, pillH);
+        var peakTextPos = new Point(leftPad + plotW - pillW + 7, 4);
 
         var count = points.Length;
         var screenPts = new Point[count];
@@ -281,25 +329,32 @@ public sealed class StepMetricLineChart : Control
             lg.EndFigure(false);
         }
 
-        context.DrawGeometry(styles.AreaBrush, null, areaGeo);
-        context.DrawGeometry(null, styles.LinePen, lineGeo);
-
-        if (_hoveredIndex >= 0 && _hoveredIndex < count)
-        {
-            var hp = screenPts[_hoveredIndex];
-            context.DrawLine(styles.CrosshairPen, new Point(hp.X, topPad), new Point(hp.X, baseY));
-            context.DrawEllipse(styles.Brush, DotHaloPen, hp, 4.5, 4.5);
-        }
-
         var tickCount = Math.Min(count, 6);
+        var xLabels = new (FormattedText Text, Point Pos)[tickCount];
         for (var k = 0; k < tickCount; k++)
         {
             var idx = tickCount == 1 ? 0 : (int)Math.Round((double)k / (tickCount - 1) * (count - 1));
-            var txt = new FormattedText($"#{points[idx].StepIndex}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10.5, AxisTextBrush);
+            var txt = new FormattedText($"#{points[idx].StepIndex}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10.5, AxisTextBrush);
             var tx = Math.Clamp(screenPts[idx].X - txt.Width / 2, leftPad, leftPad + plotW - txt.Width);
-            context.DrawText(txt, new Point(tx, baseY + 5));
+            xLabels[k] = (txt, new Point(tx, baseY + 5));
         }
+
+        return new StepLineRenderCache(points, unitHint, width, height, baseY, screenPts, lineGeo, areaGeo, peakText, peakPillRect, peakTextPos, xLabels);
     }
+
+    private sealed record StepLineRenderCache(
+        StepChartPoint[] Points,
+        string UnitHint,
+        double Width,
+        double Height,
+        double BaseY,
+        Point[] ScreenPts,
+        StreamGeometry LineGeo,
+        StreamGeometry AreaGeo,
+        FormattedText PeakText,
+        Rect PeakPillRect,
+        Point PeakTextPos,
+        (FormattedText Text, Point Pos)[] XLabels);
 
     private string FormatAxisValue(double value) => UnitHint switch
     {

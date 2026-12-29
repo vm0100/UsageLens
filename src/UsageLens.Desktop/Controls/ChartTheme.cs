@@ -13,7 +13,6 @@ internal static class ChartTheme
 {
     public static readonly Typeface UiTypeface = new(UsageLensThemes.UiFontFamilyName);
     public static readonly Typeface BoldTypeface = new(UsageLensThemes.UiFontFamilyName, FontStyle.Normal, FontWeight.SemiBold);
-    public static readonly Typeface MonoTypeface = UiTypeface;
 
     private static readonly Dictionary<string, IBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, AccentStyleSet> AccentCache = new(StringComparer.OrdinalIgnoreCase);

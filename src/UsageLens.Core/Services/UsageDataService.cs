@@ -16,6 +16,7 @@ public sealed class UsageDataService : IDisposable
     private readonly UsageLedgerStore _ledger;
     private readonly AntigravitySyncJob _syncJob;
     private readonly ConcurrentDictionary<UsageTimeRange, UsageStatisticsSnapshot> _snapshotCache = new();
+    private readonly ConcurrentDictionary<UsageTimeRange, UsageMetricsSummary> _summaryCache = new();
     private readonly ConcurrentDictionary<(DateOnly Start, DateOnly End), UsageStatisticsSnapshot> _dateSnapshotCache = new();
     private readonly ConcurrentDictionary<int, IReadOnlyList<MonthlyUsageBucket>> _monthlyCache = new();
     private readonly Lock _traceLock = new();
@@ -44,13 +45,28 @@ public sealed class UsageDataService : IDisposable
     public Task<bool> TriggerSyncIfStaleAsync(TimeSpan? minInterval = null, CancellationToken ct = default) =>
         _syncJob.SyncIfStaleAsync(minInterval ?? TimeSpan.FromMinutes(3), ct);
 
+    public UsageMetricsSummary GetSummary(UsageTimeRange range)
+    {
+        EnsureCurrentDateFresh();
+        if (_snapshotCache.TryGetValue(range, out var snapshot))
+        {
+            return snapshot.Summary;
+        }
+
+        return _summaryCache.GetOrAdd(range, r =>
+        {
+            var start = UsageAggregator.ResolveWindowStart(r, DateTimeOffset.Now);
+            return _ledger.QuerySummaryInWindow(start?.UtcTicks, endUtcTicks: null);
+        });
+    }
+
     public UsageStatisticsSnapshot GetStatistics(UsageTimeRange range)
     {
         EnsureCurrentDateFresh();
         return _snapshotCache.GetOrAdd(range, r =>
         {
             var now = DateTimeOffset.Now;
-            var start = ResolveWindowStart(r, now);
+            var start = UsageAggregator.ResolveWindowStart(r, now);
             var convs = _ledger.QueryConversationsInWindow(start?.UtcTicks, endUtcTicks: null);
             return UsageAggregator.BuildSnapshot(convs, r, now);
         });
@@ -141,15 +157,9 @@ public sealed class UsageDataService : IDisposable
 
     public void TrimForTrayMode()
     {
+        _snapshotCache.Clear();
         _dateSnapshotCache.Clear();
         _monthlyCache.Clear();
-        foreach (var key in _snapshotCache.Keys)
-        {
-            if (key is not (UsageTimeRange.Today or UsageTimeRange.ThisWeek or UsageTimeRange.ThisMonth))
-            {
-                _snapshotCache.TryRemove(key, out _);
-            }
-        }
 
         lock (_traceLock)
         {
@@ -161,6 +171,7 @@ public sealed class UsageDataService : IDisposable
     {
         _cachedLocalDate = DateOnly.FromDateTime(DateTime.Now);
         _snapshotCache.Clear();
+        _summaryCache.Clear();
         _dateSnapshotCache.Clear();
         _monthlyCache.Clear();
         _yearsCache = null;
@@ -175,25 +186,10 @@ public sealed class UsageDataService : IDisposable
         {
             _cachedLocalDate = today;
             _snapshotCache.Clear();
+            _summaryCache.Clear();
             _dateSnapshotCache.Clear();
             Interlocked.Increment(ref _dataRevision);
         }
-    }
-
-    private static DateTimeOffset? ResolveWindowStart(UsageTimeRange range, DateTimeOffset nowLocal)
-    {
-        var todayStart = new DateTimeOffset(nowLocal.Year, nowLocal.Month, nowLocal.Day, 0, 0, 0, nowLocal.Offset);
-        return range switch
-        {
-            UsageTimeRange.Today => todayStart,
-            UsageTimeRange.ThisWeek => todayStart.AddDays(-(nowLocal.DayOfWeek == DayOfWeek.Sunday ? 6 : (int)nowLocal.DayOfWeek - 1)),
-            UsageTimeRange.ThisMonth => new DateTimeOffset(nowLocal.Year, nowLocal.Month, 1, 0, 0, 0, nowLocal.Offset),
-            UsageTimeRange.Last7Days => todayStart.AddDays(-6),
-            UsageTimeRange.Last14Days => todayStart.AddDays(-13),
-            UsageTimeRange.Last30Days => todayStart.AddDays(-29),
-            UsageTimeRange.All => null,
-            _ => todayStart
-        };
     }
 
     public void Dispose()

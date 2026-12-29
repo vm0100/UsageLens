@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Reactive.Linq;
 using Avalonia.Threading;
 using ReactiveUI;
 using ReactiveUI.SourceGenerators;
@@ -14,13 +15,19 @@ namespace UsageLens.Desktop.ViewModels;
 public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableViewModel, IDisposable
 {
     private readonly UsageDataService _dataService;
-    private readonly IDisposable _querySubscription;
+    private readonly IDisposable _scopeSubscription;
+    private readonly IDisposable _searchSubscription;
+    private readonly IDisposable _turnOrderSubscription;
+    private readonly IDisposable _lineMetricSubscription;
+    private readonly IDisposable _fitMetricSubscription;
     private readonly IDisposable _selectionSubscription;
+    private IReadOnlyList<ModelCallStep>? _cachedSummarySteps;
     private string? _selectedConversationId;
     private long _traceLoadVersion;
     private long _appliedRevision = -1;
     private bool _isActive;
     private bool _summaryDirty = true;
+    private bool _suppressSelectionLoad;
 
     [Reactive] private int _viewModeIndex; // 0 = 按会话（宽屏主从时间线）, 1 = 总汇总
     [Reactive] private int _selectedRangeIndex; // 0=今天, 1=7天, 2=30天, 3=全部
@@ -62,18 +69,13 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
         HostScreen = hostScreen;
         _dataService = dataService;
 
-        _querySubscription = this.WhenAnyValue(
+        _scopeSubscription = this.WhenAnyValue(
                 static x => x.ViewModeIndex,
-                static x => x.SelectedRangeIndex,
-                static x => x.SearchText,
-                static x => x.LineMetricIndex,
-                static x => x.FitMetricIndex,
-                static x => x.TurnsDescending)
+                static x => x.SelectedRangeIndex)
             .Subscribe(_ =>
             {
                 IsSessionModeVisible = ViewModeIndex == 0;
                 IsSummaryModeVisible = ViewModeIndex == 1;
-                TurnOrderButtonText = TurnsDescending ? "最新在前" : "正序时间线";
                 _summaryDirty = true;
                 if (_isActive)
                 {
@@ -81,10 +83,54 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
                 }
             });
 
+        _searchSubscription = this.WhenAnyValue(static x => x.SearchText)
+            .Skip(1)
+            .DistinctUntilChanged()
+            .Throttle(TimeSpan.FromMilliseconds(180))
+            .Subscribe(_ => Dispatcher.UIThread.Post(() =>
+            {
+                _summaryDirty = true;
+                if (_isActive)
+                {
+                    RebuildAll();
+                }
+            }));
+
+        _turnOrderSubscription = this.WhenAnyValue(static x => x.TurnsDescending)
+            .Skip(1)
+            .DistinctUntilChanged()
+            .Subscribe(desc =>
+            {
+                TurnOrderButtonText = desc ? "最新在前" : "正序时间线";
+                ReverseTurnsInPlace();
+            });
+
+        _lineMetricSubscription = this.WhenAnyValue(static x => x.LineMetricIndex)
+            .Skip(1)
+            .DistinctUntilChanged()
+            .Subscribe(_ =>
+            {
+                if (_isActive && ViewModeIndex == 1 && _cachedSummarySteps is not null)
+                {
+                    RebuildCumulativeLineChart(_cachedSummarySteps);
+                }
+            });
+
+        _fitMetricSubscription = this.WhenAnyValue(static x => x.FitMetricIndex)
+            .Skip(1)
+            .DistinctUntilChanged()
+            .Subscribe(_ =>
+            {
+                if (_isActive && ViewModeIndex == 1 && _cachedSummarySteps is not null)
+                {
+                    RebuildFitScatterChart(_cachedSummarySteps);
+                }
+            });
+
         _selectionSubscription = this.WhenAnyValue(static x => x.SelectedConversation)
             .Subscribe(item =>
             {
-                if (item is null || !_isActive)
+                if (_suppressSelectionLoad || item is null || !_isActive)
                 {
                     return;
                 }
@@ -118,6 +164,7 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
         _isActive = false;
         _appliedRevision = -1;
         _summaryDirty = true;
+        _cachedSummarySteps = null;
         Interlocked.Increment(ref _traceLoadVersion);
         SelectedConversation = null;
         Conversations.Clear();
@@ -233,7 +280,16 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
             _selectedConversationId = nextSelected.ConversationId;
         }
 
-        SelectedConversation = nextSelected;
+        _suppressSelectionLoad = true;
+        try
+        {
+            SelectedConversation = nextSelected;
+        }
+        finally
+        {
+            _suppressSelectionLoad = false;
+        }
+
         if (nextSelected is not null)
         {
             _ = LoadSelectedConversationTraceAsync(nextSelected.ConversationId);
@@ -242,6 +298,23 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
         {
             HasSelectedConversation = false;
             Turns.Clear();
+        }
+    }
+
+    private void ReverseTurnsInPlace()
+    {
+        if (Turns.Count <= 1)
+        {
+            return;
+        }
+
+        var items = new TurnTraceItemVm[Turns.Count];
+        Turns.CopyTo(items, 0);
+        Array.Reverse(items);
+        Turns.Clear();
+        for (var i = 0; i < items.Length; i++)
+        {
+            Turns.Add(items[i]);
         }
     }
 
@@ -306,18 +379,27 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
                 return;
             }
 
-            var totalLlm = trace.Turns.Sum(static t => t.LlmStepCount);
-            var totalTools = trace.Turns.Sum(static t => t.ToolStepCount);
-            SelectedMetaText = $"{trace.WorkspaceName} · {trace.Turns.Count} 轮 · {totalLlm} 次 LLM · {totalTools} 次工具";
-
-            var maxTurnTok = Math.Max(1L, trace.Turns.Max(static t => t.TotalTokens));
-            var orderedTurns = TurnsDescending
-                ? trace.Turns.OrderByDescending(static t => t.TurnIndex).ToList()
-                : trace.Turns.OrderBy(static t => t.TurnIndex).ToList();
-
-            for (var i = 0; i < orderedTurns.Count; i++)
+            var totalLlm = 0;
+            var totalTools = 0;
+            var maxTurnTok = 1L;
+            var turns = trace.Turns;
+            for (var i = 0; i < turns.Count; i++)
             {
-                var t = orderedTurns[i];
+                var t = turns[i];
+                totalLlm += t.LlmStepCount;
+                totalTools += t.ToolStepCount;
+                if (t.TotalTokens > maxTurnTok)
+                {
+                    maxTurnTok = t.TotalTokens;
+                }
+            }
+
+            SelectedMetaText = $"{trace.WorkspaceName} · {turns.Count} 轮 · {totalLlm} 次 LLM · {totalTools} 次工具";
+
+            var desc = TurnsDescending;
+            for (var i = 0; i < turns.Count; i++)
+            {
+                var t = turns[desc ? turns.Count - 1 - i : i];
                 var countsText = $"{t.LlmStepCount} LLM · {t.ToolStepCount} 工具";
 
                 Turns.Add(new TurnTraceItemVm(
@@ -409,6 +491,7 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
 
     private void RebuildSummaryForScope(IReadOnlyList<ModelCallStep> steps)
     {
+        _cachedSummarySteps = steps;
         ModelSummaries.Clear();
         LineChartPoints = [];
         FitSamples = [];
@@ -569,7 +652,11 @@ public sealed partial class CallDetailsViewModel : ReactiveObject, IRoutableView
 
     public void Dispose()
     {
-        _querySubscription.Dispose();
+        _scopeSubscription.Dispose();
+        _searchSubscription.Dispose();
+        _turnOrderSubscription.Dispose();
+        _lineMetricSubscription.Dispose();
+        _fitMetricSubscription.Dispose();
         _selectionSubscription.Dispose();
     }
 }

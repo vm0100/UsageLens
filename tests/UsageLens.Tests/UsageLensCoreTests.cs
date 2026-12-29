@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Data.Sqlite;
 using UsageLens.Core.Analytics;
 using UsageLens.Core.Formatting;
 using UsageLens.Core.Models;
@@ -64,7 +65,37 @@ public sealed class UsageLensCoreTests(ITestOutputHelper output)
         Assert.InRange(snapshot.Summary.CacheHitPercent!.Value, 84.6, 84.7);
 
         Assert.Equal(2, snapshot.Summary.SpeedSampleCount);
-        Assert.Equal(100.0, snapshot.Summary.AvgTokPerSec!.Value, 4);
+        // 2 个有效纯解码样本：200/(2.0-0.8)=166.6667、400/(4.0-1.2)=142.8571，中位数为 154.7619
+        Assert.Equal((200.0 / 1.2 + 400.0 / 2.8) / 2.0, snapshot.Summary.AvgTokPerSec!.Value, 4);
+
+        // 中位数对多个极端高/低毛刺免疫，且自动剔除短窗憋包突发
+        var medianSteps = new[]
+        {
+            new ModelCallStep(
+                "c2", 1, 1, now.AddMinutes(-6), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 40, 0, 40, 1000, 256000, 3.0, 1.0, 2.0, 20.0, 20.0, true),      // decode = 20 tok/s (low outlier)
+            new ModelCallStep(
+                "c2", 2, 1, now.AddMinutes(-5), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 360, 0, 360, 1000, 256000, 3.0, 1.0, 2.0, 180.0, 180.0, true),  // decode = 180 tok/s
+            new ModelCallStep(
+                "c2", 3, 1, now.AddMinutes(-4), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 400, 0, 400, 1000, 256000, 3.0, 1.0, 2.0, 200.0, 200.0, true),  // decode = 200 tok/s (median)
+            new ModelCallStep(
+                "c2", 4, 1, now.AddMinutes(-3), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 3000, 0, 3000, 1000, 256000, 3.0, 1.0, 2.0, 1500.0, 1500.0, true), // decode = 1500 tok/s (high outlier #1)
+            new ModelCallStep(
+                "c2", 5, 1, now.AddMinutes(-2), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 6000, 0, 6000, 1000, 256000, 3.0, 1.0, 2.0, 3000.0, 3000.0, true), // decode = 3000 tok/s (high outlier #2)
+            new ModelCallStep(
+                "c2", 6, 1, now.AddMinutes(-1), "M", "M", "模型回复", "DONE", false, true,
+                100, 900, 400, 0, 400, 1000, 256000, 8.25, 8.0, 0.25, 1600.0, 1600.0, true), // 憋包突发: w=0.25s < 1s 且 ttft=8s > 4*0.25s (filtered)
+        };
+        var medianSnap = UsageAggregator.BuildSnapshot(
+            [new ConversationUsageRecord("c2", "中位数测试", "/tmp/demo", "demo", "antigravity", now, medianSteps)],
+            UsageTimeRange.Today,
+            now);
+        Assert.Equal(5, medianSnap.Summary.SpeedSampleCount);
+        Assert.Equal(200.0, medianSnap.Summary.AvgTokPerSec!.Value, 4);
 
         Assert.Equal(2, snapshot.Summary.TtftSampleCount);
         Assert.Equal(1.0, snapshot.Summary.AvgTtftSec!.Value, 4);
@@ -168,10 +199,30 @@ public sealed class UsageLensCoreTests(ITestOutputHelper output)
             // 纯读侧查询（直接查 ledger.db）
             using var dataService = new UsageDataService(ledger, syncJob);
             var swQuery = Stopwatch.StartNew();
+            var todaySummary = dataService.GetSummary(UsageTimeRange.Today);
             var todaySnapshot = dataService.GetStatistics(UsageTimeRange.Today);
             var allSnapshot = dataService.GetStatistics(UsageTimeRange.All);
             var monthly = dataService.GetMonthlySeries(DateTime.Now.Year);
+            var years = dataService.GetAvailableYears();
             swQuery.Stop();
+
+            // 轻量托盘摘要专线与完整快照必须完全一致
+            Assert.Equal(todaySnapshot.Summary.ConversationCount, todaySummary.ConversationCount);
+            Assert.Equal(todaySnapshot.Summary.CallCount, todaySummary.CallCount);
+            Assert.Equal(todaySnapshot.Summary.TotalTokens, todaySummary.TotalTokens);
+            Assert.Equal(todaySnapshot.Summary.CacheReadTokens, todaySummary.CacheReadTokens);
+            Assert.Equal(todaySnapshot.Summary.SpeedSampleCount, todaySummary.SpeedSampleCount);
+            Assert.Equal(todaySnapshot.Summary.AvgTokPerSec.HasValue, todaySummary.AvgTokPerSec.HasValue);
+            if (todaySnapshot.Summary.AvgTokPerSec.HasValue)
+            {
+                Assert.Equal(todaySnapshot.Summary.AvgTokPerSec.Value, todaySummary.AvgTokPerSec!.Value, 9);
+            }
+            Assert.Equal(todaySnapshot.Summary.AvgTtftSec.HasValue, todaySummary.AvgTtftSec.HasValue);
+            if (todaySnapshot.Summary.AvgTtftSec.HasValue)
+            {
+                Assert.Equal(todaySnapshot.Summary.AvgTtftSec.Value, todaySummary.AvgTtftSec!.Value, 9);
+            }
+            Assert.Contains(DateTime.Now.Year, years);
 
             output.WriteLine($"QUERY_TODAY+ALL+MONTHLY: {swQuery.ElapsedMilliseconds} ms");
             output.WriteLine($"TODAY: convs={todaySnapshot.Summary.ConversationCount} calls={todaySnapshot.Summary.CallCount} tok={todaySnapshot.Summary.TotalTokens} hit={todaySnapshot.Summary.CacheHitPercent:F1}%");
@@ -246,6 +297,120 @@ public sealed class UsageLensCoreTests(ITestOutputHelper output)
         Assert.Equal(1, single.Summary.CallCount);
         Assert.Equal(24, single.Trend.Count);
         Assert.Equal("00:00", single.Trend[0].Label);
+    }
+
+    [Fact]
+    public void LedgerStore_MigratesV1SchemaAndBackfillsSummaryAndDecodeSpeed()
+    {
+        var tempLedger = Path.Combine(Path.GetTempPath(), $"usagelens-v1-mig-{Guid.NewGuid():N}.db");
+        try
+        {
+            var t1 = new DateTimeOffset(2025, 6, 15, 10, 0, 0, TimeSpan.FromHours(8)).UtcTicks;
+            var t2 = new DateTimeOffset(2026, 12, 20, 14, 0, 0, TimeSpan.FromHours(8)).UtcTicks;
+
+            using (var conn = new SqliteConnection($"Data Source={tempLedger};Mode=ReadWriteCreate;Pooling=False"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"""
+                    CREATE TABLE conversations (
+                        conversation_id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        workspace_path TEXT NOT NULL,
+                        workspace_name TEXT NOT NULL,
+                        product_name TEXT NOT NULL,
+                        last_modified_ticks INTEGER NOT NULL,
+                        source_main_len INTEGER NOT NULL,
+                        source_main_ticks INTEGER NOT NULL,
+                        source_wal_len INTEGER NOT NULL,
+                        source_wal_ticks INTEGER NOT NULL,
+                        bd_est INTEGER, bd_max INTEGER, bd_assist INTEGER, bd_tool INTEGER, bd_user INTEGER,
+                        bd_sub INTEGER, bd_ckpt INTEGER, bd_sys_prompt INTEGER, bd_sys_tools INTEGER,
+                        bd_mcp INTEGER, bd_skills INTEGER, bd_rules INTEGER
+                    );
+                    CREATE TABLE model_steps (
+                        conversation_id TEXT NOT NULL,
+                        step_index INTEGER NOT NULL,
+                        turn_index INTEGER NOT NULL,
+                        created_ticks INTEGER NOT NULL,
+                        model_key TEXT NOT NULL,
+                        model_display_name TEXT NOT NULL,
+                        step_type TEXT NOT NULL,
+                        step_status TEXT NOT NULL,
+                        is_compaction INTEGER NOT NULL,
+                        is_complete INTEGER NOT NULL,
+                        input_tokens INTEGER NOT NULL,
+                        cache_read_tokens INTEGER NOT NULL,
+                        output_tokens INTEGER NOT NULL,
+                        thinking_tokens INTEGER NOT NULL,
+                        response_tokens INTEGER NOT NULL,
+                        est_ctx_tokens INTEGER NOT NULL,
+                        max_ctx_tokens INTEGER NOT NULL,
+                        total_duration_sec REAL,
+                        ttft_sec REAL,
+                        stream_duration_sec REAL,
+                        tok_per_sec REAL,
+                        stream_tok_per_sec REAL,
+                        speed_eligible INTEGER NOT NULL,
+                        PRIMARY KEY (conversation_id, step_index)
+                    );
+                    CREATE INDEX idx_model_steps_created ON model_steps(created_ticks);
+
+                    INSERT INTO conversations VALUES (
+                        'conv-legacy', 'Legacy Conv', '/ws/app', 'app', 'Antigravity', {t2},
+                        100, 1, 0, 0,
+                        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                    );
+                    INSERT INTO model_steps VALUES
+                        ('conv-legacy', 1, 1, {t1}, 'M', 'Model A', 'PLANNER', 'DONE', 0, 1,
+                         1000, 9000, 200, 50, 150, 10000, 256000, 2.0, 0.8, 1.2, 50.0, 166.7, 1),
+                        ('conv-legacy', 2, 2, {t2}, 'M', 'Model A', 'PLANNER', 'DONE', 0, 1,
+                         500, 1500, 400, 0, 400, 12000, 256000, 8.25, 8.0, 0.25, 999.0, 999.0, 1);
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            // 首次纯只读查询应自动触发 v1 -> v2 一次性迁移与回填
+            var ledger = new UsageLedgerStore(tempLedger);
+            var headers = ledger.QueryConversationHeaders(null, null);
+            Assert.Single(headers);
+            var h = headers[0];
+            Assert.Equal("conv-legacy", h.ConversationId);
+            Assert.Equal(2, h.CallCount);
+            Assert.Equal(1500, h.InputTokens);
+            Assert.Equal(10500, h.CacheReadTokens);
+            Assert.Equal(600, h.OutputTokens);
+            Assert.Equal(12000, h.PeakContextTokens);
+            // step 2 是憋包突发被剔除，仅 step 1 有效：200 / (2.0 - 0.8) = 166.6667
+            Assert.NotNull(h.AvgTokPerSec);
+            Assert.Equal(200.0 / 1.2, h.AvgTokPerSec!.Value, 4);
+            Assert.Equal(4.4, h.AvgTtftSec!.Value, 4);
+
+            // 单会话主键查头与列表一致
+            var byId = ledger.QueryConversationHeaderById("conv-legacy");
+            Assert.Equal(h, byId);
+
+            // 轻量汇总、流式月度、O(log N) 年份均正确
+            var summary = ledger.QuerySummaryInWindow(null, null);
+            Assert.Equal(1, summary.ConversationCount);
+            Assert.Equal(2, summary.CallCount);
+            Assert.Equal(1, summary.SpeedSampleCount);
+            Assert.Equal(200.0 / 1.2, summary.AvgTokPerSec!.Value, 4);
+
+            var years = ledger.QueryAvailableYears();
+            Assert.Contains(2025, years);
+            Assert.Contains(2026, years);
+
+            var monthly2025 = ledger.QueryMonthlySeries(2025);
+            Assert.Equal(1, monthly2025[5].CallCount);
+            Assert.Equal(200.0 / 1.2, monthly2025[5].AvgTokPerSec!.Value, 4);
+        }
+        finally
+        {
+            if (File.Exists(tempLedger)) File.Delete(tempLedger);
+            if (File.Exists(tempLedger + "-wal")) File.Delete(tempLedger + "-wal");
+            if (File.Exists(tempLedger + "-shm")) File.Delete(tempLedger + "-shm");
+        }
     }
 
     private static void WriteVarint(List<byte> target, ulong value)

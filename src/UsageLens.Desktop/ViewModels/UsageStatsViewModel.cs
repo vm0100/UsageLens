@@ -39,12 +39,14 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
 {
     private readonly UsageDataService _dataService;
     private readonly CallDetailsViewModel _callDetailsViewModel;
-    private readonly IDisposable _querySubscription;
+    private readonly IDisposable _rankingSubscription;
     private readonly IDisposable _rangeSubscription;
     private readonly IDisposable _dateSubscription;
     private readonly IDisposable _yearSubscription;
     private int _selectedYear = DateTime.Now.Year;
     private long _appliedRevision = -1;
+    private UsageStatisticsSnapshot? _currentSnapshot;
+    private long _currentTotalDenom = 1L;
     private bool _isActive;
     private bool _syncingTimeSelection;
 
@@ -166,15 +168,15 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
                 }
             });
 
-        _querySubscription = this.WhenAnyValue(
+        _rankingSubscription = this.WhenAnyValue(
                 static x => x.SelectedRankingTabIndex,
                 static x => x.SelectedRankingSortIndex)
             .Skip(1)
             .Subscribe(_ =>
             {
-                if (_isActive)
+                if (_isActive && _currentSnapshot is not null)
                 {
-                    ApplyData();
+                    RebuildRankingRows(_currentSnapshot, _currentTotalDenom);
                 }
             });
 
@@ -215,6 +217,8 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
     {
         _isActive = false;
         _appliedRevision = -1;
+        _currentSnapshot = null;
+        _currentTotalDenom = 1L;
         TrendBuckets = [];
         AverageContextBreakdown = null;
         HasContextChannels = false;
@@ -289,6 +293,8 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
 
         var s = snapshot.Summary;
         var totalDenom = Math.Max(1L, s.TotalTokens);
+        _currentSnapshot = snapshot;
+        _currentTotalDenom = totalDenom;
 
         // 卡片 1：2×3 概览
         TotalTokensText = UsageFormatters.FormatTokensCompact(s.TotalTokens);
@@ -368,10 +374,10 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
 
         if (SelectedRankingTabIndex == 0)
         {
-            var sorted = SortRows(snapshot.ModelRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount);
-            var maxVal = Math.Max(1L, sorted.Count > 0 ? sorted.Max(static x => x.TotalTokens) : 1L);
-            foreach (var r in sorted)
+            var sorted = CopyAndSortRows(snapshot.ModelRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount, out var maxVal);
+            for (var i = 0; i < sorted.Count; i++)
             {
+                var r = sorted[i];
                 ActiveRankingRows.Add(CreateBarRow(
                     null, r.DisplayName, r.TotalTokens, totalRangeTokens, maxVal,
                     r.InputTokens, r.CacheReadTokens, r.ThinkingTokens, r.ResponseTokens,
@@ -380,10 +386,10 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
         }
         else if (SelectedRankingTabIndex == 1)
         {
-            var sorted = SortRows(snapshot.WorkspaceRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount);
-            var maxVal = Math.Max(1L, sorted.Count > 0 ? sorted.Max(static x => x.TotalTokens) : 1L);
-            foreach (var r in sorted)
+            var sorted = CopyAndSortRows(snapshot.WorkspaceRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount, out var maxVal);
+            for (var i = 0; i < sorted.Count; i++)
             {
+                var r = sorted[i];
                 ActiveRankingRows.Add(CreateBarRow(
                     null, r.WorkspaceName, r.TotalTokens, totalRangeTokens, maxVal,
                     r.InputTokens, r.CacheReadTokens, r.ThinkingTokens, r.ResponseTokens,
@@ -392,10 +398,10 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
         }
         else
         {
-            var sorted = SortRows(snapshot.ConversationRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount);
-            var maxVal = Math.Max(1L, sorted.Count > 0 ? sorted.Max(static x => x.TotalTokens) : 1L);
-            foreach (var r in sorted)
+            var sorted = CopyAndSortRows(snapshot.ConversationRankings, static r => r.TotalTokens, static r => r.AvgTokPerSec, static r => r.CallCount, out var maxVal);
+            for (var i = 0; i < sorted.Count; i++)
             {
+                var r = sorted[i];
                 ActiveRankingRows.Add(CreateBarRow(
                     r.ConversationId, r.Title, r.TotalTokens, totalRangeTokens, maxVal,
                     r.InputTokens, r.CacheReadTokens, r.ThinkingTokens, r.ResponseTokens,
@@ -404,17 +410,41 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
         }
     }
 
-    private List<T> SortRows<T>(
+    private List<T> CopyAndSortRows<T>(
         IReadOnlyList<T> source,
         Func<T, long> tokensSelector,
         Func<T, double?> speedSelector,
-        Func<T, int> callsSelector) =>
-        SelectedRankingSortIndex switch
+        Func<T, int> callsSelector,
+        out long maxTokens)
+    {
+        var list = new List<T>(source.Count);
+        maxTokens = 1L;
+        for (var i = 0; i < source.Count; i++)
         {
-            1 => source.OrderByDescending(x => speedSelector(x) ?? -1).ToList(),
-            2 => source.OrderByDescending(callsSelector).ToList(),
-            _ => source.OrderByDescending(tokensSelector).ToList()
-        };
+            var item = source[i];
+            list.Add(item);
+            var tok = tokensSelector(item);
+            if (tok > maxTokens)
+            {
+                maxTokens = tok;
+            }
+        }
+
+        switch (SelectedRankingSortIndex)
+        {
+            case 1:
+                list.Sort((a, b) => (speedSelector(b) ?? -1).CompareTo(speedSelector(a) ?? -1));
+                break;
+            case 2:
+                list.Sort((a, b) => callsSelector(b).CompareTo(callsSelector(a)));
+                break;
+            default:
+                list.Sort((a, b) => tokensSelector(b).CompareTo(tokensSelector(a)));
+                break;
+        }
+
+        return list;
+    }
 
     private static RankedBarRowVm CreateBarRow(
         string? conversationId,
@@ -497,7 +527,7 @@ public sealed partial class UsageStatsViewModel : ReactiveObject, IRoutableViewM
 
     public void Dispose()
     {
-        _querySubscription.Dispose();
+        _rankingSubscription.Dispose();
         _rangeSubscription.Dispose();
         _dateSubscription.Dispose();
         _yearSubscription.Dispose();

@@ -13,6 +13,8 @@ public sealed partial class TrayPopoverViewModel : ReactiveObject, IDisposable
 {
     private readonly UsageDataService _dataService;
     private readonly IDisposable _rangeSubscription;
+    private long _appliedRevision = -1;
+    private int _appliedRangeIndex = -1;
     private bool _disposed;
 
     [Reactive] private int _selectedRangeIndex;
@@ -58,6 +60,15 @@ public sealed partial class TrayPopoverViewModel : ReactiveObject, IDisposable
 
     private void RefreshMetricsForSelectedRange()
     {
+        var rev = _dataService.DataRevision;
+        if (_appliedRevision == rev && _appliedRangeIndex == SelectedRangeIndex)
+        {
+            return;
+        }
+
+        _appliedRevision = rev;
+        _appliedRangeIndex = SelectedRangeIndex;
+
         var range = SelectedRangeIndex switch
         {
             1 => UsageTimeRange.ThisWeek,
@@ -65,7 +76,7 @@ public sealed partial class TrayPopoverViewModel : ReactiveObject, IDisposable
             _ => UsageTimeRange.Today
         };
 
-        var summary = _dataService.GetStatistics(range).Summary;
+        var summary = _dataService.GetSummary(range);
         TotalTokensText = UsageFormatters.FormatTokens(summary.TotalTokens);
         TokenBreakdownText = $"输入 {UsageFormatters.FormatTokensCompact(summary.InputTokens)} · 输出 {UsageFormatters.FormatTokensCompact(summary.OutputTokens)} · 缓存 {UsageFormatters.FormatTokensCompact(summary.CacheReadTokens)}";
         CallCountText = summary.CallCount.ToString("N0", CultureInfo.InvariantCulture);
